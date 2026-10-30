@@ -25,7 +25,9 @@
   .stat{font-size:20px;font-weight:600}
   #muteBtn{position:fixed;right:12px;bottom:12px;margin:0;padding:0;width:44px;height:44px;font-size:20px;border-radius:50%;
     background:rgba(20,10,45,.55);color:#fff;box-shadow:none;z-index:5}
-  #muteBtn:active,#fsBtn:active{transform:none;box-shadow:none}
+  #muteBtn:active,#fsBtn:active,#pauseBtn:active{transform:none;box-shadow:none}
+  #pauseBtn{position:fixed;right:12px;top:12px;margin:0;padding:0;width:44px;height:44px;font-size:18px;border-radius:50%;
+    background:rgba(20,10,45,.55);color:#fff;box-shadow:none;z-index:5;display:none;line-height:44px}
   #fsBtn{position:fixed;right:64px;bottom:12px;margin:0;padding:0;width:44px;height:44px;font-size:20px;border-radius:50%;
     background:rgba(20,10,45,.55);color:#fff;box-shadow:none;z-index:5;display:none;line-height:44px}
 </style>
@@ -34,17 +36,24 @@
 <canvas id="c"></canvas>
 <button id="fsBtn" aria-label="Toggle full screen" title="Full screen (F)">⛶</button>
 <button id="muteBtn" aria-label="Toggle sound">🔊</button>
+<button id="pauseBtn" aria-label="Pause" title="Pause (P)">❚❚</button>
 
 <div id="start" class="overlay">
   <h1>RAIL DASH</h1>
   <p>Run the tracks. Dodge trains, jump barriers, slide under bars, grab every coin.</p>
-  <p>Swipe <b>← →</b> to change lane · swipe <b>↑</b> or <b>tap</b> to jump · swipe <b>↓</b> to slide<br><small>Keyboard: arrows / WASD / space · M = mute · F = full screen</small></p>
+  <p>Swipe <b>← →</b> to change lane · swipe <b>↑</b> or <b>tap</b> to jump · swipe <b>↓</b> to slide<br><small>Keyboard: arrows / WASD / space · P = pause · M = mute · F = full screen</small></p>
   <p style="line-height:1.7"><span style="color:#ff5d8f">■ Pink barrier = jump over it</span><br>
   <span style="color:#ffb703">■ Yellow bar = slide under it</span><br>
   <span style="color:#7fd0ff">■ Train = switch lanes, or jump on top (yellow ramps take you up)</span><br>
   <span style="color:#ffd23f">● Coins</span> · 🧲 magnet pulls them in</p>
   <div class="stat" id="bestStart"></div>
   <button id="playBtn">PLAY</button>
+</div>
+
+<div id="pause" class="overlay hidden" style="z-index:6">
+  <h1 style="font-size:clamp(34px,10vw,60px)">PAUSED</h1>
+  <p><small>P / Esc / Enter to resume</small></p>
+  <button id="resumeBtn">RESUME</button>
 </div>
 
 <div id="over" class="overlay hidden">
@@ -282,13 +291,14 @@ function spawnRow() {
 }
 
 /* ---------- Input ---------- */
+let paused = false;
 function moveLane(d) {
-  if (state !== "play" && !demo) return;
+  if ((state !== "play" && !demo) || paused) return;
   const nl = Math.max(-1, Math.min(1, player.lane + d));
   if (nl !== player.lane) { player.prevLane = player.lane; player.lane = nl; }
 }
 function jump() {
-  if (state !== "play" && !demo) return;
+  if ((state !== "play" && !demo) || paused) return;
   if (player.grounded) {
     player.vy = JUMP_V; player.grounded = false; player.sliding = 0; jumpBuf = 0;
     burst(player.x, player.y + 0.2, 0, 6, "#ffffff");
@@ -297,7 +307,7 @@ function jump() {
   }
 }
 function slide() {
-  if (state !== "play" && !demo) return;
+  if ((state !== "play" && !demo) || paused) return;
   if (!player.grounded) { player.vy = Math.min(player.vy, -24); }
   player.sliding = SLIDE_TIME;
 }
@@ -309,8 +319,10 @@ window.addEventListener("keydown", e => {
   else if (["arrowup", "w", " "].includes(k)) { jump(); e.preventDefault(); }
   else if (["arrowdown", "s"].includes(k)) { slide(); e.preventDefault(); }
   else if (k === "enter") {
-    if (state !== "play") start();
+    if (paused) setPaused(false);
+    else if (state !== "play") start();
   }
+  else if (k === "p" || k === "escape") { if (state === "play") setPaused(!paused); }
 });
 
 let tx = 0, ty = 0, tt = 0, tActive = false;
@@ -329,7 +341,7 @@ window.addEventListener("touchmove", e => {
   }
 }, { passive: true });
 window.addEventListener("touchend", e => {
-  if (tActive && state === "play") {
+  if (tActive && state === "play" && !paused) {
     const t = e.changedTouches[0];
     if (Math.abs(t.clientX - tx) < 12 && Math.abs(t.clientY - ty) < 12 && performance.now() - tt < 300) jump(); // tap = jump
   }
@@ -1257,7 +1269,9 @@ function render() {
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.033, (now - last) / 1000); last = now;
-  if (state === "play" || (state === "menu" && demo)) {
+  syncPauseBtn();
+  if (paused) { /* frozen */ }
+  else if (state === "play" || (state === "menu" && demo)) {
     if (state === "menu") { botThink(dt); if (time > 50) { reset(); } }
     update(dt);
     // camera follows the runner sideways and rises when you jump or stand on a roof
@@ -1274,6 +1288,7 @@ function frame(now) {
 }
 
 function start() {
+  paused = false; document.getElementById("pause").classList.add("hidden");
   demo = false;
   reset();
   state = "play";
@@ -1310,6 +1325,24 @@ function fsChanged() { if (fb) fb.textContent = fsActive() ? "\u2715" : "\u26f6"
 document.addEventListener("fullscreenchange", fsChanged);
 document.addEventListener("webkitfullscreenchange", fsChanged);
 window.addEventListener("keydown", e => { if (e.key.toLowerCase() === "f" && fsSupported) toggleFullscreen(); });
+/* ---------- Pause ---------- */
+const pauseBtn = document.getElementById("pauseBtn"), pauseEl = document.getElementById("pause");
+let pbShown = false;
+function syncPauseBtn() {
+  const want = state === "play";
+  if (want !== pbShown) { pbShown = want; pauseBtn.style.display = want ? "block" : "none"; }
+}
+function setPaused(v) {
+  if (v === paused || (v && state !== "play")) return;
+  paused = v;
+  pauseEl.classList.toggle("hidden", !v);
+  try { if (actx) { if (v) actx.suspend(); else actx.resume(); } } catch (e) {}
+  last = performance.now();
+}
+pauseBtn.addEventListener("click", e => { setPaused(true); e.currentTarget.blur(); });
+document.getElementById("resumeBtn").addEventListener("click", e => { setPaused(false); e.currentTarget.blur(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) setPaused(true); });
+window.addEventListener("blur", () => setPaused(true));
 document.getElementById("playBtn").addEventListener("click", start);
 document.getElementById("againBtn").addEventListener("click", start);
 document.getElementById("bestStart").textContent = best ? "Best: " + best : "";

@@ -238,8 +238,22 @@ function project(x, y, z) {
 function rnd(a, b) { return a + Math.random() * (b - a); }
 function pick(a) { return a[(Math.random() * a.length) | 0]; }
 
+/* ---------- Coin colours: gold lines, rainbow lines, or one bright gem colour per line ---------- */
+const COIN_PAL = [
+  { rim: "#c98200", face: "#ffd23f", shine: "#ffe98a", rgb: [255, 210, 70] },
+  { rim: "#a3123a", face: "#ff4d6d", shine: "#ffb3c1", rgb: [255, 77, 109] },
+  { rim: "#0b7f9e", face: "#3ddcff", shine: "#b8f2ff", rgb: [61, 220, 255] },
+  { rim: "#2a9d2a", face: "#6dff5a", shine: "#d3ffc9", rgb: [109, 255, 90] },
+  { rim: "#5a35b0", face: "#b78cff", shine: "#e4d4ff", rgb: [183, 140, 255] },
+  { rim: "#c2570a", face: "#ff9a3d", shine: "#ffd2a3", rgb: [255, 154, 61] }
+];
+const GLOW_C = COIN_PAL.map(c => makeGlow(c.rgb[0], c.rgb[1], c.rgb[2]));
+let rowMode = 0, rowCol = 0;
+function cc(i) { return rowMode === 0 ? 0 : rowMode === 1 ? i % COIN_PAL.length : rowCol; }
+
 function spawnRow() {
   const z = nextSpawnZ;
+  { const m = Math.random(); rowMode = m < 0.3 ? 0 : m < 0.65 ? 1 : 2; rowCol = 1 + ((Math.random() * (COIN_PAL.length - 1)) | 0); }
   const difficulty = Math.min(1, dist / 3200);
   const roll = Math.random();
 
@@ -247,14 +261,14 @@ function spawnRow() {
     // coin line in a lane
     const lane = pick(LANES);
     const n = 5 + ((Math.random() * 5) | 0);
-    for (let i = 0; i < n; i++) objs.push({ t: "coin", lane, z: z + i * 2.2, y: 0.9, taken: false });
+    for (let i = 0; i < n; i++) objs.push({ t: "coin", lane, z: z + i * 2.2, y: 0.9, taken: false, c: cc(i) });
     if (Math.random() < 0.14) objs.push({ t: "magnet", lane: pick(LANES), z: z + n * 2.2 + 2, y: 1.0, taken: false });
     nextSpawnZ += n * 2.2 + 8;
   } else if (roll < 0.58) {
     // jump barrier(s)
     const free = pick(LANES);
     for (const l of LANES) if (l !== free || Math.random() < 0.12) objs.push({ t: "low", lane: l, z, len: 1 });
-    objs.push({ t: "coin", lane: free, z: z, y: 2.6, taken: false });
+    objs.push({ t: "coin", lane: free, z: z, y: 2.6, taken: false, c: cc(0) });
     nextSpawnZ += rnd(19, 27);
   } else if (roll < 0.74) {
     // slide bar
@@ -278,13 +292,13 @@ function spawnRow() {
       // coins on the roof
       if (Math.random() < 0.55) {
         for (let i = 0; i < Math.min(6, len / 2.2); i++)
-          objs.push({ t: "coin", lane: l, z: z + 1.5 + i * 2.2, y: ROOF + 1.0, taken: false });
+          objs.push({ t: "coin", lane: l, z: z + 1.5 + i * 2.2, y: ROOF + 1.0, taken: false, c: cc(i) });
       }
     }
     const open = LANES.filter(l => !blocked.has(l));
     if (Math.random() < 0.6) {
       const l = pick(open);
-      for (let i = 0; i < 6; i++) objs.push({ t: "coin", lane: l, z: z + i * 2.2, y: 0.9, taken: false });
+      for (let i = 0; i < 6; i++) objs.push({ t: "coin", lane: l, z: z + i * 2.2, y: 0.9, taken: false, c: cc(i) });
     }
     nextSpawnZ += len + rnd(17, 25);
   }
@@ -645,7 +659,7 @@ function update(dt) {
           player.y < o.y + 1.3 && player.y + h > o.y - 0.4) {
         o.taken = true; coins++;
         beep(880 + Math.min(coins, 30) * 12, 0.09, "triangle", 0.06);
-        burst(o.lane * LANE_W + (o.ox || 0), o.y, 0, 4, "#ffd23f");
+        burst(o.lane * LANE_W + (o.ox || 0), o.y, 0, 4, COIN_PAL[o.c || 0].face);
       }
     } else if (o.t === "magnet" && !o.taken) {
       if (Math.abs(o.z) < 1.2 && Math.abs(o.lane * LANE_W - px) < 1.2 &&
@@ -1057,13 +1071,14 @@ function drawObj(o) {
     // soft ground shadow + glow
     ctx.fillStyle = "rgba(0,0,0,.22)";
     ctx.beginPath(); ctx.ellipse(gp.sx, gp.sy, r * 0.8, r * 0.25, 0, 0, 7); ctx.fill();
-    glow(GLOW.gold, p.sx, p.sy, r * 2.6, 0.55);
+    const cp = COIN_PAL[o.c || 0];
+    glow(GLOW_C[o.c || 0], p.sx, p.sy, r * 2.6, 0.55);
     // coin: rim, face, shine
-    ctx.fillStyle = "#c98200";
+    ctx.fillStyle = cp.rim;
     ctx.beginPath(); ctx.ellipse(p.sx, p.sy, r * (0.35 + 0.65 * sq) + 1, r + 1, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = "#ffd23f";
+    ctx.fillStyle = cp.face;
     ctx.beginPath(); ctx.ellipse(p.sx, p.sy, r * (0.35 + 0.65 * sq), r, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = "#ffe98a";
+    ctx.fillStyle = cp.shine;
     ctx.beginPath(); ctx.ellipse(p.sx, p.sy, r * (0.35 + 0.65 * sq) * 0.6, r * 0.6, 0, 0, 7); ctx.fill();
     ctx.globalAlpha = 1;
   }

@@ -337,7 +337,8 @@ export class Renderer3D {
     M.rampSide = patch(new S({ color: 0xc99700, roughness: 0.6 }));
     M.lowBar = patch(new S({ map: texStripes("#ff3d7f", "#fff4f6"), roughness: 0.55, emissive: 0xff2d6a, emissiveIntensity: 0.12 }), " fuv = vec2(pp.x, pp.y) / 0.9;");
     M.highBar = patch(new S({ map: texStripes("#f5c400", "#16140c"), roughness: 0.5 }), " fuv = vec2(pp.x, pp.y) / 0.8;");
-    M.coin = patch(new S({ color: 0xffc83a, metalness: 1, roughness: 0.25, emissive: 0x6a4200, emissiveIntensity: 0.9 }));
+    M.coin = patch(new S({ color: 0xffffff, metalness: 0.5, roughness: 0.3, emissive: 0x3a3a3a, emissiveIntensity: 0.9 }));
+    this.coinCols = [0xffd23f, 0xff4d6d, 0x3ddcff, 0x6dff5a, 0xb78cff, 0xff9a3d].map(h => new THREE.Color(h).multiplyScalar(1.35));
     M.magRed = patch(new S({ color: 0xff2d5a, metalness: 0.5, roughness: 0.3, emissive: 0xff1040, emissiveIntensity: 0.8 }));
     M.magTip = patch(new S({ color: 0xe9edf2, metalness: 1, roughness: 0.2 }));
     M.beam = new THREE.MeshBasicMaterial({ map: texBeam(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, toneMapped: false, fog: false });
@@ -507,6 +508,7 @@ export class Renderer3D {
     const rim = new THREE.TorusGeometry(0.4, 0.045, 8, 22);
     this.coins = new THREE.InstancedMesh(cg, M.coin, 200); this.coins.frustumCulled = false; this.coins.castShadow = false; sc.add(this.coins);
     this.coinRims = new THREE.InstancedMesh(rim, M.coin, 200); this.coinRims.frustumCulled = false; sc.add(this.coinRims);
+    for (let i = 0; i < 200; i++) { this.coins.setColorAt(i, this.coinCols[0]); this.coinRims.setColorAt(i, this.coinCols[0]); }
     // ramp wedge: triangular prism, high end at the train (-z)
     const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(RAMP_LEN, 0); sh.lineTo(0, ROOF); sh.lineTo(0, 0);
     const rg = new THREE.ExtrudeGeometry(sh, { depth: 1.9, bevelEnabled: false }); rg.translate(0, 0, -0.95);   // x: along length, y: up, z: width
@@ -641,7 +643,8 @@ export class Renderer3D {
         const x = o.lane * LANE_W + (o.ox || 0);
         this.tmpE.set(0, time * 3.2 + o.z * 0.35, 0); this.tmpQ.setFromEuler(this.tmpE); this.tmpS.set(1, 1, 1);
         this.tmpM.compose(this.tmpV.set(x, o.y + Math.sin(time * 4 + o.z) * 0.06, -o.z), this.tmpQ, this.tmpS);
-        cm.setMatrixAt(ci, this.tmpM); cr.setMatrixAt(ci, this.tmpM); ci++;
+        cm.setMatrixAt(ci, this.tmpM); cr.setMatrixAt(ci, this.tmpM);
+        const cl = this.coinCols[o.c || 0]; cm.setColorAt(ci, cl); cr.setColorAt(ci, cl); ci++;
         continue;
       }
       let g = this.objMesh.get(o);
@@ -662,7 +665,7 @@ export class Renderer3D {
         g.visible = true; g.position.set(o.lane * LANE_W, o.y + Math.sin(time * 3) * 0.1, -o.z); g.rotation.set(0, time * 2, 0);
       } else g.position.set(o.lane * LANE_W, 0, -o.z);
     }
-    cm.count = ci; cr.count = ci; cm.instanceMatrix.needsUpdate = true; cr.instanceMatrix.needsUpdate = true;
+    cm.count = ci; cr.count = ci; cm.instanceMatrix.needsUpdate = true; cr.instanceMatrix.needsUpdate = true; cm.instanceColor.needsUpdate = true; cr.instanceColor.needsUpdate = true;
     for (const [o, g] of this.objMesh) if (!seen.has(o)) { this.scene.remove(g); this.objMesh.delete(o); g.traverse(n => { if (n.userData.own) n.geometry.dispose(); }); }
   }
 

@@ -25,17 +25,20 @@
   .stat{font-size:20px;font-weight:600}
   #muteBtn{position:fixed;right:12px;bottom:12px;margin:0;padding:0;width:44px;height:44px;font-size:20px;border-radius:50%;
     background:rgba(20,10,45,.55);color:#fff;box-shadow:none;z-index:5}
-  #muteBtn:active{transform:none;box-shadow:none}
+  #muteBtn:active,#fsBtn:active{transform:none;box-shadow:none}
+  #fsBtn{position:fixed;right:64px;bottom:12px;margin:0;padding:0;width:44px;height:44px;font-size:20px;border-radius:50%;
+    background:rgba(20,10,45,.55);color:#fff;box-shadow:none;z-index:5;display:none;line-height:44px}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<button id="fsBtn" aria-label="Toggle full screen" title="Full screen (F)">⛶</button>
 <button id="muteBtn" aria-label="Toggle sound">🔊</button>
 
 <div id="start" class="overlay">
   <h1>RAIL DASH</h1>
   <p>Run the tracks. Dodge trains, jump barriers, slide under bars, grab every coin.</p>
-  <p>Swipe <b>← →</b> to change lane · swipe <b>↑</b> or <b>tap</b> to jump · swipe <b>↓</b> to slide<br><small>Keyboard: arrows / WASD / space</small></p>
+  <p>Swipe <b>← →</b> to change lane · swipe <b>↑</b> or <b>tap</b> to jump · swipe <b>↓</b> to slide<br><small>Keyboard: arrows / WASD / space · M = mute · F = full screen</small></p>
   <p style="line-height:1.7"><span style="color:#ff5d8f">■ Pink barrier = jump over it</span><br>
   <span style="color:#ffb703">■ Yellow bar = slide under it</span><br>
   <span style="color:#7fd0ff">■ Train = switch lanes (or jump on top!)</span><br>
@@ -1239,6 +1242,30 @@ function start() {
 const mb = document.getElementById("muteBtn");
 if (mb) { mb.addEventListener("click", () => setMuted(!muted)); mb.textContent = muted ? "\u{1F507}" : "\u{1F50A}"; }
 window.addEventListener("keydown", e => { if (e.key.toLowerCase() === "m") setMuted(!muted); });
+
+/* ---------- Full screen (desktop + Android; hidden where the browser can't do it, e.g. iPhone Safari) ---------- */
+const fsEl = document.documentElement || {};
+const fsSupported = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen) &&
+  (document.fullscreenEnabled !== false && document.webkitFullscreenEnabled !== false);
+const fsActive = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function toggleFullscreen() {
+  try {
+    if (fsActive()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else {
+      const r = (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: "hide" });
+      if (r && r.catch) r.catch(() => {});
+    }
+  } catch (e) {}
+}
+const fb = document.getElementById("fsBtn");
+if (fb && fsSupported) {
+  fb.style.display = "block";
+  fb.addEventListener("click", e => { toggleFullscreen(); e.currentTarget.blur(); });
+}
+function fsChanged() { if (fb) fb.textContent = fsActive() ? "\u2715" : "\u26f6"; resize(); }
+document.addEventListener("fullscreenchange", fsChanged);
+document.addEventListener("webkitfullscreenchange", fsChanged);
+window.addEventListener("keydown", e => { if (e.key.toLowerCase() === "f" && fsSupported) toggleFullscreen(); });
 document.getElementById("playBtn").addEventListener("click", start);
 document.getElementById("againBtn").addEventListener("click", start);
 document.getElementById("bestStart").textContent = best ? "Best: " + best : "";

@@ -41,7 +41,7 @@
   <p>Swipe <b>← →</b> to change lane · swipe <b>↑</b> or <b>tap</b> to jump · swipe <b>↓</b> to slide<br><small>Keyboard: arrows / WASD / space · M = mute · F = full screen</small></p>
   <p style="line-height:1.7"><span style="color:#ff5d8f">■ Pink barrier = jump over it</span><br>
   <span style="color:#ffb703">■ Yellow bar = slide under it</span><br>
-  <span style="color:#7fd0ff">■ Train = switch lanes (or jump on top!)</span><br>
+  <span style="color:#7fd0ff">■ Train = switch lanes, or jump on top (yellow ramps take you up)</span><br>
   <span style="color:#ffd23f">● Coins</span> · 🧲 magnet pulls them in</p>
   <div class="stat" id="bestStart"></div>
   <button id="playBtn">PLAY</button>
@@ -83,6 +83,8 @@ const SLIDE_TIME = 0.7;
 const BASE_SPEED = 20;
 const MAX_SPEED = 46;
 const ROOF = 2.6;              // train roof height (a full jump peaks near 2.9, so roofs are reachable)
+const ROOF_GRAB = 1.3;         // how far below the roof still counts as "made it" (forgiving mantle)
+const RAMP_LEN = 5;            // ramp in front of some trains: just run up it onto the roof
 
 /* ---------- State ---------- */
 let state = "menu"; // menu | play | over
@@ -262,7 +264,7 @@ function spawnRow() {
     if (blocked.size === 3) blocked.delete(pick(LANES));
     const hue = pick([8, 200, 140, 280, 40]);
     for (const l of blocked) {
-      const tr = { t: "train", lane: l, z, len, hue, ramp: false };
+      const tr = { t: "train", lane: l, z, len, hue, ramp: Math.random() < 0.5 };
       objs.push(tr);
       // coins on the roof
       if (Math.random() < 0.55) {
@@ -515,7 +517,7 @@ function botThink(dt) {
   for (const o of objs) {
     if (o.z > look || o.z + (o.len || 1) < -1) continue;
     const li = o.lane + 1;
-    if (o.t === "train") sc[li] += 100;
+    if (o.t === "train") sc[li] += o.ramp ? 4 : 100;
     else if (o.t === "low" || o.t === "high") { if (o.z > 0.5) sc[li] += 8 + (look - o.z) * 0.2; }
     else if (o.t === "coin" && !o.taken && o.y < 2 && o.z > 0) sc[li] -= 1;
     else if (o.t === "magnet" && !o.taken && o.z > 0) sc[li] -= 3;
@@ -528,7 +530,7 @@ function botThink(dt) {
   if (best !== player.lane && Math.abs(player.x - player.lane * LANE_W) < 0.5) {
     const nl = player.lane + Math.sign(best - player.lane);
     let clear = true;                              // don't clip a train that is alongside the next lane
-    for (const o of objs) if (o.t === "train" && o.lane === nl && o.z < 7 && o.z + o.len > -3) { clear = false; break; }
+    for (const o of objs) if (o.t === "train" && o.lane === nl && o.z < 7 && o.z + o.len > -3 && !(o.ramp && o.z > 1.5)) { clear = false; break; }
     if (clear) moveLane(nl - player.lane);
   }
   let near = null;
@@ -575,9 +577,12 @@ function update(dt) {
     if (o.t !== "train") continue;
     if (Math.abs(o.lane * LANE_W - px) > LANE_W * 0.55) continue;
     const front = o.z, back = o.z + o.len;
+    // ramp: the ground rises smoothly from the track to the roof as the train's front approaches
+    if (o.ramp && front > 0.8 && front < RAMP_LEN + 0.3)
+      ground = Math.max(ground, ROOF * clamp(1 - (front - 0.8) / RAMP_LEN, 0, 1));
     if (front <= 0.8 && back >= -0.8) {
       // inside the train's z-range
-      if (player.y >= ROOF - 0.35) ground = Math.max(ground, ROOF);
+      if (player.y >= ROOF - ROOF_GRAB || (o.ramp && front > -0.8)) ground = Math.max(ground, ROOF);
       else if (front < -0.6 && bumpT > 0) { /* still recovering from a bump */ }
       else if (front < -0.6 && player.lane !== player.prevLane) {
         // clipped the side of a train while changing lanes: bounce back instead of dying
@@ -588,11 +593,15 @@ function update(dt) {
       else dead = true; // head-on hit
     }
   }
-  if (dead && player.vy <= 0 && player.y >= ROOF - 0.5) { dead = false; ground = ROOF; }
+  if (dead && player.vy <= 0 && player.y >= ROOF - ROOF_GRAB) { dead = false; ground = ROOF; }
   if (player.y <= ground) {
     if (!player.grounded && player.vy < -10) burst(player.x, ground, 0, 5, "#ffe9a8");
+    if (!player.onTop && ground >= ROOF - 0.01) {          // first touch of a roof: little reward ping
+      player.onTop = true; burst(player.x, ROOF, 0, 10, "#7fd0ff"); beep(660, 0.12, "triangle", 0.06, 990); vib(12);
+    }
     player.y = ground; player.vy = 0; player.grounded = true;
   } else if (player.y > ground + 0.01) player.grounded = false;
+  if (ground < ROOF - 0.01 && player.y < ROOF - 0.5) player.onTop = false;
 
   if (jumpBuf > 0) {
     jumpBuf -= dt;
@@ -875,7 +884,7 @@ function drawTrack() {
 function drawTrain(o) {
   const x = o.lane * LANE_W, hwB = 0.95;
   const zEnd = o.z + o.len;
-  if (zEnd < -3.8 || o.z > DRAW_DIST) return;
+  if (zEnd < -3.8 || o.z - (o.ramp ? RAMP_LEN : 0) > DRAW_DIST) return;
   const zf = Math.max(o.z, -3.8);
   const base = hsl2rgb(o.hue, 0.62, 0.5), cap = hsl2rgb(o.hue, 0.5, 0.72);
   const accent = hsl2rgb((o.hue + 40) % 360, 0.85, 0.62), under = [34, 28, 56];
@@ -923,6 +932,41 @@ function drawTrain(o) {
       ctx.globalAlpha = pa;
     }
   }
+  ctx.globalAlpha = 1;
+  if (o.ramp) drawRamp(o, x);
+}
+
+/* --- ramp: yellow incline with scrolling chevrons that says "run up here" --- */
+function drawRamp(o, x) {
+  const z1 = o.z, z0 = o.z - RAMP_LEN, hw = 0.9;
+  if (z1 < -3.8 || z0 > DRAW_DIST) return;
+  const a = Math.max(z0, -3.8);
+  const yAt = z => ROOF * clamp((z - z0) / RAMP_LEN, 0, 1);
+  ctx.globalAlpha = clamp((Math.max(a, 0) + 8) / 20, 0.55, 1);
+  // side wall facing the camera (a wedge)
+  const sideX = (x - hw > camX) ? x - hw : ((x + hw < camX) ? x + hw : null);
+  if (sideX !== null) {
+    const p0 = project(sideX, 0, a), p1 = project(sideX, 0, z1), p2 = project(sideX, ROOF, z1), p3 = project(sideX, yAt(a), a);
+    quad(p0, p1, p2, p3, fcol([150, 96, 20], z1, 1));
+  }
+  // sloped deck
+  const d0 = project(x - hw, yAt(a), a), d1 = project(x + hw, yAt(a), a), d2 = project(x + hw, ROOF, z1), d3 = project(x - hw, ROOF, z1);
+  quad(d0, d1, d2, d3, fcol([255, 196, 40], (a + z1) / 2, 1));
+  // scrolling chevrons pointing up the ramp
+  ctx.strokeStyle = fcol([60, 24, 90], (a + z1) / 2, 1); ctx.lineCap = "round";
+  for (let i = 0; i < 4; i++) {
+    const t = ((i + 1) / 5 + (time * 1.2) % (1 / 5));
+    const zc = z0 + RAMP_LEN * t;
+    if (zc < a + 0.2 || zc > z1 - 0.2) continue;
+    const l = project(x - 0.55, yAt(zc - 0.35), zc - 0.35), m = project(x, yAt(zc + 0.25), zc + 0.25), r = project(x + 0.55, yAt(zc - 0.35), zc - 0.35);
+    ctx.lineWidth = Math.max(2, m.s * 0.08);
+    ctx.beginPath(); ctx.moveTo(l.sx, l.sy); ctx.lineTo(m.sx, m.sy); ctx.lineTo(r.sx, r.sy); ctx.stroke();
+  }
+  // glowing lip where the ramp meets the roof
+  const e0 = project(x - hw, ROOF, z1), e1 = project(x + hw, ROOF, z1);
+  ctx.strokeStyle = "rgba(255,240,170,.9)"; ctx.lineWidth = Math.max(2, e0.s * 0.05);
+  ctx.beginPath(); ctx.moveTo(e0.sx, e0.sy); ctx.lineTo(e1.sx, e1.sy); ctx.stroke();
+  glow(GLOW.gold, (e0.sx + e1.sx) / 2, e0.sy, Math.abs(e1.sx - e0.sx) * 0.7, 0.5);
   ctx.globalAlpha = 1;
 }
 
@@ -1120,7 +1164,7 @@ function drawHints() {
     let label = null, col = "#fff";
     if (o.t === "low") { label = "JUMP ↑"; col = "#ff8fb0"; }
     else if (o.t === "high") { label = "SLIDE ↓"; col = "#ffd23f"; }
-    else if (o.t === "train" && Math.abs(o.lane * LANE_W - player.x) < 1.2) { label = "SWITCH LANE ← →"; col = "#7fd0ff"; }
+    else if (o.t === "train" && Math.abs(o.lane * LANE_W - player.x) < 1.2) { label = o.ramp ? "RUN UP THE RAMP ↑" : "SWITCH LANE or JUMP ON ↑"; col = o.ramp ? "#ffd23f" : "#7fd0ff"; }
     if (!label) continue;
     const p = project(o.lane * LANE_W, o.t === "train" ? 3.8 : 3.6, o.z);
     ctx.font = "800 " + Math.max(13, Math.round(p.s * 0.3)) + "px system-ui,sans-serif";

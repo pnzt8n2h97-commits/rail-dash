@@ -259,6 +259,15 @@ function patch(mat, uvCode) {
   mat.customProgramCacheKey = () => "p" + (uvCode || "").length + (uvCode || "").charCodeAt(30);
   return mat;
 }
+// Course layout: every 700 m of running there is a ~60% chance of a bend (left or right, random strength) that eases in
+// and out, and every 560 m a chance of a crest or dip. In between the road is straight.
+function curveAt(d) {
+  const sg = Math.floor(d / 700), f = (d - sg * 700) / 700, b = Math.sin(Math.PI * clamp((f - 0.12) / 0.7, 0, 1)) ** 2;
+  const turn = hash(sg * 3 + 1) < 0.62 ? (hash(sg * 7 + 2) < 0.5 ? -1 : 1) * (0.0013 + hash(sg * 5 + 4) * 0.0011) : 0;
+  const hg = Math.floor(d / 560), hf = (d - hg * 560) / 560, hb = Math.sin(Math.PI * clamp((hf - 0.1) / 0.75, 0, 1)) ** 2;
+  const hill = hash(hg * 11 + 3) < 0.6 ? (hash(hg * 13 + 5) < 0.45 ? 0.00055 : -0.00055) * (0.6 + hash(hg * 17 + 7) * 0.7) : 0;
+  return { kx: turn * b, ky: -0.00035 + hill * hb };
+}
 function bendTree(o) {
   o.traverse(n => {
     n.frustumCulled = false;                       // bent geometry can leave its unbent bounding volume
@@ -419,18 +428,19 @@ export class Renderer3D {
   buildTrack() {
     const M = this.mats, sc = this.scene, L = 230, zc = -(L / 2 - 16);
     this.scrolls = [];
-    const plane = (w, mat, x, y) => { const g = new THREE.PlaneGeometry(w, L); g.rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, mat); m.position.set(x, y, zc); m.receiveShadow = true; sc.add(m); return m; };
+    const SEG = 115;
+    const plane = (w, mat, x, y) => { const g = new THREE.PlaneGeometry(w, L, 1, SEG); g.rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, mat); m.position.set(x, y, zc); m.receiveShadow = true; sc.add(m); return m; };
     plane(6.8, M.ballast, 0, 0);
     for (const sd of [-1, 1]) {
       plane(3.6, M.platTop, sd * 5.7, 0.62);
-      const wg = new THREE.PlaneGeometry(L, 0.62); wg.rotateY(sd < 0 ? Math.PI / 2 : -Math.PI / 2);
+      const wg = new THREE.PlaneGeometry(L, 0.62, SEG, 1); wg.rotateY(sd < 0 ? Math.PI / 2 : -Math.PI / 2);
       const w = new THREE.Mesh(wg, M.platWall); w.position.set(sd * 3.9, 0.31, zc); w.receiveShadow = true; sc.add(w);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, L), M.yellow); strip.position.set(sd * 4.1, 0.635, zc); sc.add(strip);
-      const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, L), M.dark); kerb.position.set(sd * 7.7, 0.6, zc); sc.add(kerb);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, L, 1, 1, SEG), M.yellow); strip.position.set(sd * 4.1, 0.635, zc); sc.add(strip);
+      const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, L, 1, 1, SEG), M.dark); kerb.position.set(sd * 7.7, 0.6, zc); sc.add(kerb);
     }
     for (const lx of [-LANE_W, 0, LANE_W]) for (const off of [-0.72, 0.72]) {
-      const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.17, L), M.rail); r.position.set(lx + off, 0.1, zc); r.castShadow = false; r.receiveShadow = true; sc.add(r);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, L), M.steel); foot.position.set(lx + off, 0.03, zc); sc.add(foot);
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.17, L, 1, 1, SEG), M.rail); r.position.set(lx + off, 0.1, zc); r.castShadow = false; r.receiveShadow = true; sc.add(r);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, L, 1, 1, SEG), M.steel); foot.position.set(lx + off, 0.03, zc); sc.add(foot);
     }
     M.ballast.map.repeat.set(1, L / 3.4); M.platTop.map.repeat.set(3.6 / 6, L / 6); M.platTop.bumpMap.repeat.copy(M.platTop.map.repeat); M.platWall.map.repeat.set(L / 6, 0.62 / 6);
     this.scrollTex = [[M.ballast.map, 3.4, M.ballast.bumpMap], [M.platTop.map, 6, M.platTop.bumpMap], [M.platWall.map, 6, null]];
@@ -610,15 +620,14 @@ export class Renderer3D {
     for (const sl of this.skyline) { sl.m1.color.copy(col(sky.hor)).lerp(tmp.setRGB(0.05, 0.03, 0.1), 0.62 + 0.15 * night).multiplyScalar(sl === this.skyline[1] ? 0.85 : 1); sl.m2.opacity = night * 0.8; }
 
     // the road winds and rolls: left/right curves and hills change slowly with distance
-    const kx = 0.0009 * (0.7 * Math.sin(dist * 0.0042) + 0.3 * Math.sin(dist * 0.0107 + 2));
-    const ky = -0.00035 + 0.0006 * (0.7 * Math.sin(dist * 0.0035 + 1.3) + 0.3 * Math.sin(dist * 0.0091));
+    const { kx, ky } = curveAt(dist);
     BEND_U.value.set(kx, ky);
     // camera: chase cam behind and above the runner, leaning into lane changes
     const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.5 : 0, sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.4 : 0;
     const camPosX = camX * 0.9 + sx, camPosY = 3.7 + (camY - 2.4) * 0.8 + sy;
     this.cam.position.set(camPosX, camPosY, 8.2);
     this.cam.lookAt(camX * 0.55, 1.35 + (camY - 2.4) * 0.35, -13);
-    this.cam.rotation.z = clamp((player.lane * 2.2 - player.x) * 0.012, -0.03, 0.03) - kx * 40;   // lean into the bend
+    this.cam.rotation.z = clamp((player.lane * 2.2 - player.x) * 0.012, -0.03, 0.03) - kx * 35;   // lean into the bend
     this.cam.updateMatrixWorld();
     this.sky.position.copy(this.cam.position);
     for (const sl of this.skyline) { const px = this.cam.position.x * 0.92, pz = this.cam.position.z - sl.dist; sl.a.position.set(px, sl.hgt / 2 - 6, pz); sl.b.position.copy(sl.a.position); }
@@ -688,7 +697,7 @@ export class Renderer3D {
   }
 
   makeTrain(o) {
-    const M = this.mats, hi = Math.max(0, HUES.indexOf(o.hue)), len = o.len, g = new THREE.Group(), box = this.geo.box;
+    const M = this.mats, hi = Math.max(0, HUES.indexOf(o.hue)), len = o.len, g = new THREE.Group(), box = this.geo.boxL || (this.geo.boxL = new THREE.BoxGeometry(1, 1, 1, 1, 1, 12));
     const mats = [M.trainSide[hi], M.trainSide[hi], M.trainRoof, M.dark, M.dark, M.trainFront[hi]];
     // BoxGeometry face order: +x, -x, +y, -y, +z (towards the player), -z
     const body = new THREE.Mesh(box, [M.trainSide[hi], M.trainSide[hi], M.trainRoof, M.dark, M.trainFront[hi], M.dark]);

@@ -82,6 +82,7 @@ resize();
 
 /* ---------- Config ---------- */
 const LANES = [-1, 0, 1];
+const JUNC = false;            // forks in the road (turned on by the 3D build only)
 const DRAW_DIST = 70;          // how far ahead we render (world units)
 const CAM_H = 2.4;             // base camera height
 const FOCAL = 1.0;             // projection factor
@@ -99,6 +100,7 @@ const RAMP_LEN = 5;            // ramp in front of some trains: just run up it o
 let state = "menu"; // menu | play | over
 let speed, dist, score, coins, time;
 let player, objs, nextSpawnZ, shake, particles, flash;
+let juncAt = 300, juncObj = null, turns = [];   // next fork (in metres run), the gate in play, and the turns taken so far
 let magnet = 0, jumpBuf = 0, bumpT = 0, toast = "", toastT = 0, nextMile = 1000;
 let best = 0, runs = 0;
 let camX = 0, camY = CAM_H, fogRGB = [255, 195, 113], nightAmt = 0;
@@ -217,6 +219,7 @@ function reset() {
   magnet = 0; jumpBuf = 0; bumpT = 0; toast = ""; toastT = 0; nextMile = 1000;
   camX = 0; camY = CAM_H;
   nextSpawnZ = 28;
+  juncAt = 300; juncObj = null; turns = [];
 }
 
 /* ---------- Projection ----------
@@ -253,6 +256,7 @@ function cc(i) { return rowMode === 0 ? 0 : rowMode === 1 ? i % COIN_PAL.length 
 
 function spawnRow() {
   const z = nextSpawnZ;
+  if (juncObj && !juncObj.done && z > juncObj.z - 30 && z < juncObj.z + 14) { nextSpawnZ = juncObj.z + 14; return; }   // keep the fork clear
   { const m = Math.random(); rowMode = m < 0.3 ? 0 : m < 0.65 ? 1 : 2; rowCol = 1 + ((Math.random() * (COIN_PAL.length - 1)) | 0); }
   const difficulty = Math.min(1, dist / 3200);
   const roll = Math.random();
@@ -638,6 +642,24 @@ function update(dt) {
   for (const o of objs) o.z -= dz;
   nextSpawnZ -= dz;
   while (nextSpawnZ < DRAW_DIST + 20) spawnRow();
+  if (JUNC) {
+    if (!juncObj && juncAt - dist < 130) {
+      const gz = juncAt - dist;
+      objs = objs.filter(o => o.t === "coin" || o.t === "magnet" || o.z + (o.len || 1) < gz - 30 || o.z > gz + 14);   // clear the approach
+      objs = objs.filter(o => !((o.t === "coin" || o.t === "magnet") && o.z > gz - 30 && o.z < gz + 14));
+      juncObj = { t: "junc", lane: 0, z: gz, len: 1, done: false };
+      objs.push(juncObj);
+    } else if (juncObj && !juncObj.done && juncObj.z <= 0) {
+      // crossing the gate: the lane you are in picks the way
+      juncObj.done = true;
+      const dir = player.lane;
+      if (dir !== 0) turns.push({ d0: dist, dir });
+      toast = dir < 0 ? "◀ LEFT" : dir > 0 ? "RIGHT ▶" : "▲ STRAIGHT"; toastT = 1.4;
+      beep(dir === 0 ? 520 : dir < 0 ? 420 : 620, 0.18, "triangle", 0.07, dir === 0 ? 780 : dir < 0 ? 300 : 900); vib(12);
+      juncAt = dist + rnd(450, 700); juncObj = null;
+    }
+    turns = turns.filter(t => dist - t.d0 < 330);
+  }
   objs = objs.filter(o => o.z + (o.len || 1) > -8);
 
   if (magnet > 0) {
@@ -1186,6 +1208,18 @@ function pill(x, y, w, h) {
 
 function drawHints() {
   let shown = 0;
+  if (JUNC && juncObj && !juncObj.done && juncObj.z < 115) {
+    const fs = Math.round(Math.min(W, 500) * 0.045), a = Math.min(1, (115 - juncObj.z) / 25);
+    ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = "900 " + fs + "px system-ui,sans-serif";
+    ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,.7)";
+    const y = H * 0.2, txt = "FORK AHEAD · pick a lane";
+    ctx.strokeText(txt, W / 2, y); ctx.fillStyle = "#fff"; ctx.fillText(txt, W / 2, y);
+    ctx.font = "800 " + Math.round(fs * 0.85) + "px system-ui,sans-serif";
+    const cols = ["#ff4fa3", "#ffd23f", "#3ddcff"], lab = ["◀ LEFT", "▲ STRAIGHT", "RIGHT ▶"];
+    for (let i = 0; i < 3; i++) { const x = W / 2 + (i - 1) * Math.min(W * 0.3, 150); ctx.strokeText(lab[i], x, y + fs * 1.5); ctx.fillStyle = cols[i]; ctx.fillText(lab[i], x, y + fs * 1.5); }
+    ctx.restore();
+  }
   for (const o of objs) {
     if (o.z < 3 || o.z > 28) continue;
     let label = null, col = "#fff";

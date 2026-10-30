@@ -259,14 +259,15 @@ function patch(mat, uvCode) {
   mat.customProgramCacheKey = () => "p" + (uvCode || "").length + (uvCode || "").charCodeAt(30);
   return mat;
 }
-// Course layout: every 700 m of running there is a ~60% chance of a bend (left or right, random strength) that eases in
-// and out, and every 560 m a chance of a crest or dip. In between the road is straight.
-function curveAt(d) {
-  const sg = Math.floor(d / 700), f = (d - sg * 700) / 700, b = Math.sin(Math.PI * clamp((f - 0.12) / 0.7, 0, 1)) ** 2;
-  const turn = hash(sg * 3 + 1) < 0.62 ? (hash(sg * 7 + 2) < 0.5 ? -1 : 1) * (0.0013 + hash(sg * 5 + 4) * 0.0011) : 0;
+// Course layout: the road only turns where the player chose to (at a fork gate); each turn eases in and out over TURN_LEN metres.
+// Hills (crests and dips) still roll in on their own every 560 m.
+const TURN_LEN = 320, TURN_K = 0.0021;
+function curveAt(d, turns) {
+  let kx = 0;
+  if (turns) for (const t of turns) { const f = (d - t.d0) / TURN_LEN; if (f > 0 && f < 1) kx += t.dir * TURN_K * Math.sin(Math.PI * f) ** 2; }
   const hg = Math.floor(d / 560), hf = (d - hg * 560) / 560, hb = Math.sin(Math.PI * clamp((hf - 0.1) / 0.75, 0, 1)) ** 2;
   const hill = hash(hg * 11 + 3) < 0.6 ? (hash(hg * 13 + 5) < 0.45 ? 0.00055 : -0.00055) * (0.6 + hash(hg * 17 + 7) * 0.7) : 0;
-  return { kx: turn * b, ky: -0.00035 + hill * hb };
+  return { kx, ky: -0.00035 + hill * hb };
 }
 function bendTree(o) {
   o.traverse(n => {
@@ -601,7 +602,7 @@ export class Renderer3D {
   /* ---------- per-frame ---------- */
   draw(st) {
     const t0 = performance.now();
-    const { objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, sky } = st;
+    const { objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, sky, turns } = st;
     const night = sky.night, tmp = this.tmpC;
     // sky + fog + lights follow the day -> dusk -> night cycle
     const col = a => tmp.setRGB(a[0] / 255, a[1] / 255, a[2] / 255, THREE.SRGBColorSpace);
@@ -620,7 +621,7 @@ export class Renderer3D {
     for (const sl of this.skyline) { sl.m1.color.copy(col(sky.hor)).lerp(tmp.setRGB(0.05, 0.03, 0.1), 0.62 + 0.15 * night).multiplyScalar(sl === this.skyline[1] ? 0.85 : 1); sl.m2.opacity = night * 0.8; }
 
     // the road winds and rolls: left/right curves and hills change slowly with distance
-    const { kx, ky } = curveAt(dist);
+    const { kx, ky } = curveAt(dist, turns);
     BEND_U.value.set(kx, ky);
     // camera: chase cam behind and above the runner, leaning into lane changes
     const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.5 : 0, sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.4 : 0;
@@ -680,11 +681,17 @@ export class Renderer3D {
         else if (o.t === "low") g = this.lowProto.clone();
         else if (o.t === "high") g = this.highProto.clone();
         else if (o.t === "magnet") g = this.magProto.clone();
+        else if (o.t === "junc") g = this.makeGate();
         else continue;
         bendTree(g); this.scene.add(g); this.objMesh.set(o, g);
       }
       seen.add(o);
-      if (o.t === "train") {
+      if (o.t === "junc") {
+        g.position.set(0, 0, -o.z);
+        const pulse = 0.75 + 0.25 * Math.sin(time * 7);
+        g.userData.panels.forEach((p, i) => { const on = player.lane === i - 1; p.material.opacity = on ? 1 : 0.4; p.material.color.setScalar((on ? 1.6 : 1.0) * (1 + night * 0.8) * (on ? pulse + 0.25 : 1)); });
+        g.userData.pads.forEach((p, i) => { const on = player.lane === i - 1; p.material.opacity = (on ? 0.55 : 0.22) * (o.z < 0 ? 0 : 1); });
+      } else if (o.t === "train") {
         g.position.set(o.lane * LANE_W, 0, -o.z);
         const b = g.userData.beam; if (b) b.visible = night > 0.05 || true;
       } else if (o.t === "magnet") {
@@ -694,6 +701,35 @@ export class Renderer3D {
     }
     cm.count = ci; cr.count = ci; cm.instanceMatrix.needsUpdate = true; cr.instanceMatrix.needsUpdate = true; cm.instanceColor.needsUpdate = true; cr.instanceColor.needsUpdate = true;
     for (const [o, g] of this.objMesh) if (!seen.has(o)) { this.scene.remove(g); this.objMesh.delete(o); g.traverse(n => { if (n.userData.own) n.geometry.dispose(); }); }
+  }
+
+  makeGate() {
+    const g = new THREE.Group(), cols = ["#ff4fa3", "#ffd23f", "#3ddcff"], panels = [], pads = [];
+    if (!this.gateTex) {
+      this.gateTex = cols.map((c, i) => {
+        const cv = document.createElement("canvas"); cv.width = cv.height = 128; const x = cv.getContext("2d");
+        x.fillStyle = "#0b0714"; x.beginPath(); x.roundRect(4, 4, 120, 120, 18); x.fill();
+        x.strokeStyle = c; x.lineWidth = 6; x.beginPath(); x.roundRect(4, 4, 120, 120, 18); x.stroke();
+        x.fillStyle = c; x.shadowColor = c; x.shadowBlur = 12; x.beginPath();
+        if (i === 0) { x.moveTo(26, 64); x.lineTo(70, 24); x.lineTo(70, 48); x.lineTo(104, 48); x.lineTo(104, 80); x.lineTo(70, 80); x.lineTo(70, 104); }
+        else if (i === 1) { x.moveTo(64, 22); x.lineTo(104, 66); x.lineTo(80, 66); x.lineTo(80, 106); x.lineTo(48, 106); x.lineTo(48, 66); x.lineTo(24, 66); }
+        else { x.moveTo(102, 64); x.lineTo(58, 24); x.lineTo(58, 48); x.lineTo(24, 48); x.lineTo(24, 80); x.lineTo(58, 80); x.lineTo(58, 104); }
+        x.closePath(); x.fill();
+        const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+      });
+    }
+    const steel = this.mats.steel, box = this.geo.box1 || (this.geo.box1 = new THREE.BoxGeometry(1, 1, 1));
+    for (const sx of [-3.55, 3.55]) { const p = new THREE.Mesh(box, steel); p.scale.set(0.28, 6.4, 0.28); p.position.set(sx, 3.2, 0); p.castShadow = true; g.add(p); }
+    const beam = new THREE.Mesh(box, steel); beam.scale.set(7.4, 0.5, 0.4); beam.position.set(0, 6.3, 0); g.add(beam);
+    const quad = this.geo.q1 || (this.geo.q1 = new THREE.PlaneGeometry(1, 1)), flat = this.geo.q2 || (this.geo.q2 = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+    cols.forEach((c, i) => {
+      const m = new THREE.Mesh(quad, new THREE.MeshBasicMaterial({ map: this.gateTex[i], transparent: true, toneMapped: false, depthWrite: false }));
+      m.scale.set(1.9, 1.9, 1); m.position.set((i - 1) * LANE_W, 5.0, 0.3); g.add(m); panels.push(m);
+      const pd = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
+      pd.scale.set(LANE_W * 0.92, 7, 1); pd.position.set((i - 1) * LANE_W, 0.04, 0); g.add(pd); pads.push(pd);
+    });
+    g.userData.panels = panels; g.userData.pads = pads;
+    return g;
   }
 
   makeTrain(o) {

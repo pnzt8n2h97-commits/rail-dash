@@ -9,7 +9,8 @@ import { OutputPass } from "./lib/postprocessing/OutputPass.js";
 
 const LANE_W = 2.2, ROOF = 2.6, RAMP_LEN = 5;
 const SP = 16, NSLOT = 11;            // street is built from 16 m segments that are recycled as they pass
-const BEND = 0.00042;                 // curved-world strength (the road bows down toward the horizon)
+const BEND = 0.00042;                 // base curved-world strength (the road bows down toward the horizon)
+const BEND_U = { value: new THREE.Vector2(0, -BEND) };   // x: sideways bend, y: hills (negative = falls away, positive = climbs)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -243,9 +244,11 @@ function signTex(word, col, vertical) {
 
 /* ---------- shader patch: curved world + tiled UVs from object-space metres ---------- */
 function patch(mat, uvCode) {
+  mat.userData.bent = true;
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>",
-      "#include <project_vertex>\n float bd = max(0.0, -mvPosition.z - 8.0); mvPosition.y -= bd * bd * " + BEND.toFixed(6) + "; gl_Position = projectionMatrix * mvPosition;");
+    sh.uniforms.uBend = BEND_U;
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform vec2 uBend;").replace("#include <project_vertex>",
+      "#include <project_vertex>\n float bd = max(0.0, -mvPosition.z - 8.0); mvPosition.x += bd * bd * uBend.x; mvPosition.y += bd * bd * uBend.y; gl_Position = projectionMatrix * mvPosition;");
     if (uvCode) {
       sh.vertexShader = sh.vertexShader.replace("#include <uv_vertex>",
         "#include <uv_vertex>\n vec3 sc = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));\n" +
@@ -255,6 +258,13 @@ function patch(mat, uvCode) {
   };
   mat.customProgramCacheKey = () => "p" + (uvCode || "").length + (uvCode || "").charCodeAt(30);
   return mat;
+}
+function bendTree(o) {
+  o.traverse(n => {
+    n.frustumCulled = false;                       // bent geometry can leave its unbent bounding volume
+    if (n.userData.skipBend || !n.material) return;
+    for (const m of (Array.isArray(n.material) ? n.material : [n.material])) if (!m.userData.bent) patch(m);
+  });
 }
 const UV_FACADE = " fuv = an.x > 0.5 ? vec2(pp.z, pp.y + sc.y * 0.5) : (an.z > 0.5 ? vec2(pp.x, pp.y + sc.y * 0.5) : vec2(pp.x, pp.z));\n fuv = fuv / vec2(17.6, 22.4) + vec2(fract(modelMatrix[3].x * 0.173 + sc.z * 0.31 + sc.y * 0.07), 0.0);";
 const UV_TRAIN = " fuv = an.x > 0.5 ? vec2(pp.z / 8.0, pp.y / 2.6 + 0.5) : vec2(pp.x / 3.0, pp.z / 3.0);";
@@ -310,6 +320,7 @@ export class Renderer3D {
     this.mats = {}; this.live = new Map(); this.tmpV = new THREE.Vector3(); this.tmpC = new THREE.Color();
     this.buildMaterials(); this.buildSky(); this.buildEnvironment(); this.buildLights();
     this.buildTrack(); this.buildStreet(); this.buildPlayer(); this.buildPools();
+    bendTree(this.scene); bendTree(this.lowProto); bendTree(this.highProto); bendTree(this.magProto);
     this.buildPost();
     this.resize(innerWidth, innerHeight, window.devicePixelRatio || 1);
   }
@@ -351,7 +362,7 @@ export class Renderer3D {
       vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { uTop: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uNight: { value: 0 }, uTime: { value: 0 } }
     });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), this.skyMat); this.sky.renderOrder = -10; this.sky.frustumCulled = false;
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), this.skyMat); this.sky.renderOrder = -10; this.sky.frustumCulled = false; this.sky.userData.skipBend = true;
     this.scene.add(this.sky);
     // two skyline layers far away; silhouettes are tinted toward the horizon colour, lit windows are added on top at night
     const mk = (seed, hMax, scale) => {
@@ -374,7 +385,7 @@ export class Renderer3D {
     for (const [seed, hMax, dist, hgt, scale] of [[3, 110, 270, 62, 2], [9, 160, 230, 84, 1.6]]) {
       const [m1, m2] = mk(seed, hMax, scale), geo = new THREE.PlaneGeometry(dist * 3.2, hgt);
       const a = new THREE.Mesh(geo, m1), b = new THREE.Mesh(geo, m2);
-      for (const m of [a, b]) { m.frustumCulled = false; m.renderOrder = -5; this.scene.add(m); }
+      for (const m of [a, b]) { m.frustumCulled = false; m.userData.skipBend = true; m.renderOrder = -5; this.scene.add(m); }
       b.renderOrder = -4;
       this.skyline.push({ a, b, m1, m2, dist, hgt });
     }
@@ -571,7 +582,9 @@ export class Renderer3D {
 
   toScreen(x, y, z) {
     this.tmpV.set(x, y, -z); const dep = this.tmpV.distanceTo(this.cam.position);
-    this.tmpV.project(this.cam);
+    this.tmpV.applyMatrix4(this.cam.matrixWorldInverse);
+    const bd = Math.max(0, -this.tmpV.z - 8); this.tmpV.x += bd * bd * BEND_U.value.x; this.tmpV.y += bd * bd * BEND_U.value.y;
+    this.tmpV.applyMatrix4(this.cam.projectionMatrix);
     return { sx: (this.tmpV.x * 0.5 + 0.5) * this.W, sy: (-this.tmpV.y * 0.5 + 0.5) * this.H, s: this.H * 1.25 / Math.max(1, dep) };
   }
 
@@ -596,12 +609,17 @@ export class Renderer3D {
     this.mats.beam.opacity = night * 0.32 + 0.03;
     for (const sl of this.skyline) { sl.m1.color.copy(col(sky.hor)).lerp(tmp.setRGB(0.05, 0.03, 0.1), 0.62 + 0.15 * night).multiplyScalar(sl === this.skyline[1] ? 0.85 : 1); sl.m2.opacity = night * 0.8; }
 
+    // the road winds and rolls: left/right curves and hills change slowly with distance
+    const kx = 0.0009 * (0.7 * Math.sin(dist * 0.0042) + 0.3 * Math.sin(dist * 0.0107 + 2));
+    const ky = -0.00035 + 0.0006 * (0.7 * Math.sin(dist * 0.0035 + 1.3) + 0.3 * Math.sin(dist * 0.0091));
+    BEND_U.value.set(kx, ky);
     // camera: chase cam behind and above the runner, leaning into lane changes
     const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.5 : 0, sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.4 : 0;
     const camPosX = camX * 0.9 + sx, camPosY = 3.7 + (camY - 2.4) * 0.8 + sy;
     this.cam.position.set(camPosX, camPosY, 8.2);
     this.cam.lookAt(camX * 0.55, 1.35 + (camY - 2.4) * 0.35, -13);
-    this.cam.rotation.z = clamp((player.lane * 2.2 - player.x) * 0.012, -0.03, 0.03);
+    this.cam.rotation.z = clamp((player.lane * 2.2 - player.x) * 0.012, -0.03, 0.03) - kx * 40;   // lean into the bend
+    this.cam.updateMatrixWorld();
     this.sky.position.copy(this.cam.position);
     for (const sl of this.skyline) { const px = this.cam.position.x * 0.92, pz = this.cam.position.z - sl.dist; sl.a.position.set(px, sl.hgt / 2 - 6, pz); sl.b.position.copy(sl.a.position); }
 
@@ -654,7 +672,7 @@ export class Renderer3D {
         else if (o.t === "high") g = this.highProto.clone();
         else if (o.t === "magnet") g = this.magProto.clone();
         else continue;
-        this.scene.add(g); this.objMesh.set(o, g);
+        bendTree(g); this.scene.add(g); this.objMesh.set(o, g);
       }
       seen.add(o);
       if (o.t === "train") {

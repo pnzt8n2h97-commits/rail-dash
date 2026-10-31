@@ -290,7 +290,7 @@ void main(){
   vec3 col = mix(uHor, uMid, smoothstep(0.0, 0.22, y)); col = mix(col, uTop, smoothstep(0.18, 0.75, y));
   vec3 sd = normalize(vec3(0.02, 0.07, -1.0)); float sa = max(dot(d, sd), 0.0);
   vec3 sunC = mix(vec3(1.0, 0.82, 0.55), vec3(0.75, 0.82, 1.0), uNight);
-  col += sunC * (pow(sa, 220.0) * 3.2 + pow(sa, 14.0) * 0.55 * (1.0 - uNight * 0.55) + pow(sa, 3.0) * 0.12);
+  col += sunC * (pow(sa, 220.0) * 2.0 + pow(sa, 14.0) * 0.28 * (1.0 - uNight * 0.55) + pow(sa, 3.0) * 0.06);
   if (d.y > 0.0) {
     vec2 cp = d.xz / (d.y + 0.25) * 1.3 + vec2(uTime * 0.01, 0.0);
     float c = vn(cp * 1.7) * 0.55 + vn(cp * 3.4) * 0.3 + vn(cp * 7.0) * 0.15;
@@ -314,7 +314,7 @@ void main(){
   col = mix(col * vec3(0.82, 0.98, 1.14), col * vec3(1.16, 1.0, 0.84), smoothstep(0.04, 0.9, lum));   // teal shadows, orange highlights
   col = mix(vec3(lum), col, 1.14);                                                                   // a touch more saturation
   col = col * 0.96 + vec3(0.03, 0.022, 0.028);                                                       // lifted, smoggy blacks
-  vec2 sg = vUv - vec2(0.5, 0.6); col += vec3(1.0, 0.62, 0.3) * (0.22 / (1.0 + dot(sg, sg) * 38.0) * (1.0 - uNight * 0.7));   // sun haze / glare
+  vec2 sg = vUv - vec2(0.5, 0.6); col += vec3(1.0, 0.62, 0.3) * (0.10 / (1.0 + dot(sg, sg) * 48.0) * (1.0 - uNight * 0.7));   // sun haze / glare
   col += (h21(vUv * 900.0 + uTime) - 0.5) * 0.034;
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -658,7 +658,7 @@ export class Renderer3D {
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.q.samples });
     this.composer = new EffectComposer(R, rt);
     this.composer.addPass(new RenderPass(this.scene, this.cam));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.65, 0.92); this.composer.addPass(this.bloom);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 1.0); this.composer.addPass(this.bloom);
     this.post = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uVig: { value: 0.55 }, uCA: { value: 0.0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 } }, vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }", fragmentShader: POST_FS });
     this.composer.addPass(this.post);
     this.composer.addPass(new OutputPass());

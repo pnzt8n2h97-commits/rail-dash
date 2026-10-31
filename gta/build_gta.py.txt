@@ -8,13 +8,16 @@ def must(s,a,b,cnt=1):
 r=open(R+'3d/r3d.js').read()
 r=r.replace('from "./lib/','from "../3d/lib/')
 r=must(r,'// Rail Dash 3D renderer','// Rail Dash GTA-style renderer (fork of the 3D renderer: same scene, grittier golden-hour look)')
+# toned-down glow: less bloom, smaller sun disc and halo
+r=must(r,'new THREE.Vector2(256, 256), 0.5, 0.65, 0.92','new THREE.Vector2(256, 256), 0.3, 0.55, 1.0')
+r=must(r,'pow(sa, 220.0) * 3.2 + pow(sa, 14.0) * 0.55 * (1.0 - uNight * 0.55) + pow(sa, 3.0) * 0.12','pow(sa, 220.0) * 2.0 + pow(sa, 14.0) * 0.28 * (1.0 - uNight * 0.55) + pow(sa, 3.0) * 0.06')
 # colour grade + sun glare + haze in the post pass
 r=must(r,'  col += (h21(vUv * 900.0 + uTime) - 0.5) * 0.018;',
 '''  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col * vec3(0.82, 0.98, 1.14), col * vec3(1.16, 1.0, 0.84), smoothstep(0.04, 0.9, lum));   // teal shadows, orange highlights
   col = mix(vec3(lum), col, 1.14);                                                                   // a touch more saturation
   col = col * 0.96 + vec3(0.03, 0.022, 0.028);                                                       // lifted, smoggy blacks
-  vec2 sg = vUv - vec2(0.5, 0.6); col += vec3(1.0, 0.62, 0.3) * (0.22 / (1.0 + dot(sg, sg) * 38.0) * (1.0 - uNight * 0.7));   // sun haze / glare
+  vec2 sg = vUv - vec2(0.5, 0.6); col += vec3(1.0, 0.62, 0.3) * (0.10 / (1.0 + dot(sg, sg) * 48.0) * (1.0 - uNight * 0.7));   // sun haze / glare
   col += (h21(vUv * 900.0 + uTime) - 0.5) * 0.034;''')
 r=must(r,'uniform float uVig, uCA, uFlash, uTime; varying vec2 vUv;','uniform float uVig, uCA, uFlash, uTime, uNight; varying vec2 vUv;')
 r=must(r,'uFlash: { value: 0 }, uTime: { value: 0 } }','uFlash: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 } }')

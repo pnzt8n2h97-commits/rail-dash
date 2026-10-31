@@ -1071,7 +1071,7 @@ document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
   const coopEl = $("coop"), panels = { menu: $("coMenu"), host: $("coHost"), join: $("coJoin") }, st = $("coStatus"), inp = $("coJoinIn");
   let netH = null;
   const show = k => { for (const n in panels) panels[n].style.display = n === k ? "flex" : "none"; };
-  const stopNet = () => { try { netH && netH.stop(); } catch (e) {} netH = null; };
+  const stopNet = () => { try { netH && netH.stop(); } catch (e) {} netH = null; joining = ""; };
   const goMenu = () => { stopNet(); mp = null; st.textContent = ""; show("menu"); };
   const handlers = host => ({
     onOpen(link) {
@@ -1085,7 +1085,7 @@ document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
       else mpOnMsg(m);
     },
     onClose() { if (!mp) return; mp.gone = true; if (state === "play") { if (mp.down) mpEnd(false); else { toast = "FRIEND LEFT"; toastT = 2; } } else st.textContent = "Your friend left."; },
-    onError(e) { st.textContent = (e && e.message) || "Connection failed — check the code and your signal."; }
+    onError(e) { joining = ""; st.textContent = (e && e.message) || "Connection failed — check the code and your signal."; }
   });
   const hostGame = () => {
     show("host"); st.textContent = "Setting up…"; $("coCode").textContent = "····"; $("coQr").innerHTML = "";
@@ -1098,7 +1098,7 @@ document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
     };
     netH = RDNet.host(h);
   };
-  let joinUrl = "";
+  let joinUrl = "", joining = "";
   $("coShare").addEventListener("click", async () => {
     if (!joinUrl) return;
     const msg = "Join my Rail Dash co-op run (room " + $("coCode").textContent + "): " + joinUrl;
@@ -1109,7 +1109,8 @@ document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
   const joinGame = code => {
     code = String(code || "").toUpperCase().replace(/[^A-Z]/g, "");
     if (code.length !== 4) { st.textContent = "The code has 4 letters."; return; }
-    st.textContent = "Connecting…"; stopNet(); netH = RDNet.join(code, handlers(false));
+    if (netH && joining === code) return;                 // already connecting with this code (typing the 4th letter auto-joins)
+    joining = code; st.textContent = "Connecting…"; stopNet(); joining = code; netH = RDNet.join(code, handlers(false));
   };
   $("coopBtn").addEventListener("click", () => { goMenu(); coopEl.classList.remove("hidden"); });
   $("coHostBtn").addEventListener("click", hostGame);

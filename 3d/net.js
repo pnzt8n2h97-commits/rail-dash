@@ -31,7 +31,7 @@
     const link = { send: m => { try { if (conn.open) conn.send(m); } catch (e) {} }, close: () => { try { conn.close(); } catch (e) {} } };
     conn.on("open", () => { state.open = true; cb.onOpen && cb.onOpen(link); });
     conn.on("data", d => cb.onMsg && cb.onMsg(d));
-    conn.on("close", () => cb.onClose && cb.onClose());
+    conn.on("close", () => { if (!state.current || state.current()) cb.onClose && cb.onClose(); });
     conn.on("error", e => cb.onError && cb.onError(e));
     return link;
   }
@@ -48,7 +48,7 @@
           if (dead) return;
           peer = new window.Peer("raildash-" + code);
           peer.on("open", () => cb.onCode && cb.onCode(code));
-          peer.on("connection", c => { if (conn) { c.close(); return; } conn = c; wire(c, cb, {}); });
+          peer.on("connection", c => { if (conn && conn.open) { c.close(); return; } conn = c; wire(c, cb, { current: () => conn === c }); });
           peer.on("error", e => { if (e && e.type === "unavailable-id" && ++tries < 5) { try { peer.destroy(); } catch (x) {} go(); } else cb.onError && cb.onError(e); });
         }).catch(e => cb.onError && cb.onError(e));
       };

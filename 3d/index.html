@@ -563,6 +563,8 @@ function getAC() {
   if (actx.state === "suspended") actx.resume();
   return actx;
 }
+// phones only allow sound after a tap: unlock (and re-wake) audio on every touch, so co-op runs started by the friend's phone still get the groove
+for (const ev of ["pointerdown", "touchend", "keydown"]) window.addEventListener(ev, () => { try { const was = actx && actx.state === "running"; getAC(); if (!was && state === "play" && !musicOn && !muted) startMusic(); } catch (e) {} }, { passive: true });
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 function env(g, t, a, peak, dec, end) {
   g.gain.setValueAtTime(0.0001, t);

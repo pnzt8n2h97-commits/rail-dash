@@ -36,7 +36,7 @@
       });
       cl.on("message", (t, buf) => {
         let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; }
-        if (d.hello && role === "host") { pub({ welcome: 1 }); if (!open && !(cb.busy && cb.busy())) { open = true; cb.onOpen && cb.onOpen(link); } }
+        if (d.hello && role === "host") { if (!open && !(cb.busy && cb.busy())) { cb.dropWeb && cb.dropWeb(); pub({ welcome: 1 }); open = true; cb.onOpen && cb.onOpen(link); } else if (open) pub({ welcome: 1 }); }
         else if (d.welcome && role === "guest") { if (!open) { open = true; cb.onOpen && cb.onOpen(link); } }
         else if (d.bye) { if (open) { open = false; cb.onClose && cb.onClose(); } }
         else if (d.m && open) cb.onMsg && cb.onMsg(d.m);
@@ -77,7 +77,7 @@
   function wire(conn, cb, state) {
     const link = { send: m => { try { if (conn.open) conn.send(m); } catch (e) {} }, close: () => { try { conn.close(); } catch (e) {} } };
     conn.on("open", () => { state.open = true; cb.onOpen && cb.onOpen(link); });
-    conn.on("data", d => cb.onMsg && cb.onMsg(d));
+    conn.on("data", d => { state.onData && state.onData(); if (d && d.k === "~") return; cb.onMsg && cb.onMsg(d); });
     conn.on("close", () => { if (!state.current || state.current()) cb.onClose && cb.onClose(); });
     conn.on("error", e => cb.onError && cb.onError(e));
     return link;
@@ -86,11 +86,11 @@
   window.RDNet = {
     newCode,
     host(cb) {
-      let peer, code, dead = false, tries = 0, conn = null, mq = null, webOpen = false, mqOpen = false;
+      let peer, code, dead = false, tries = 0, conn = null, mq = null, webOpen = false, mqOpen = false, webData = false;
       const stop = () => { dead = true; clearTimeout(annT); try { peer && peer.destroy(); } catch (e) {} try { mq && mq.close(); } catch (e) {} };
       if (LOCAL) { code = newCode(); const l = localLink(code, "host", cb); return { stop: () => { l.close(); }, link: l }; }
-      const webCb = { onOpen: l => { if (mqOpen) { try { l.close(); } catch (e) {} return; } webOpen = true; cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: () => { webOpen = false; cb.onClose && cb.onClose(); }, onError: cb.onError };
-      const mqCb = { busy: () => webOpen, onOpen: l => { mqOpen = true; cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: () => { mqOpen = false; cb.onClose && cb.onClose(); } };
+      const webCb = { onOpen: l => { if (mqOpen) { try { l.close(); } catch (e) {} return; } webOpen = true; webData = false; cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: () => { webOpen = false; cb.onClose && cb.onClose(); }, onError: cb.onError };
+      const mqCb = { busy: () => webOpen && webData, dropWeb: () => { if (webOpen) { webOpen = false; const c = conn; conn = null; try { c && c.close(); } catch (e) {} } }, onOpen: l => { mqOpen = true; cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: () => { mqOpen = false; cb.onClose && cb.onClose(); } };
       let announced = false, annT;
       const announce = () => { if (announced || dead) return; announced = true; clearTimeout(annT); cb.onCode && cb.onCode(code); if (!mq) mq = mqttLink(code, "host", mqCb, () => {}); };
       const go = () => {
@@ -101,7 +101,7 @@
           peer = new window.Peer("raildash-" + code, { config: ICE });
           peer.on("disconnected", () => { if (!dead) try { peer.reconnect(); } catch (e) {} });
           peer.on("open", announce);
-          peer.on("connection", c => { if (conn && conn.open) { c.close(); return; } conn = c; wire(c, webCb, { current: () => conn === c }); });
+          peer.on("connection", c => { if (conn && conn.open) { c.close(); return; } conn = c; wire(c, webCb, { current: () => conn === c, onData: () => { if (conn === c) webData = true; } }); });
           peer.on("error", e => { if (e && e.type === "unavailable-id" && ++tries < 5 && !announced) { try { peer.destroy(); } catch (x) {} go(); } });
         }).catch(() => {});
       };
@@ -114,7 +114,7 @@
       let peer, dead = false, timer, relayTimer, opened = false, mq = null;
       const startMq = () => {
         if (mq || dead || opened) return;
-        mq = mqttLink(code, "guest", { onOpen: l => { if (opened) return; opened = true; clearTimeout(timer); clearTimeout(relayTimer); cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: cb.onClose }, e => { if (!opened) cb.onError && cb.onError(e); });
+        mq = mqttLink(code, "guest", { onOpen: l => { if (opened) return; opened = true; clearTimeout(timer); clearTimeout(relayTimer); try { peer && peer.destroy(); } catch (e) {} cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: cb.onClose }, e => { if (!opened) cb.onError && cb.onError(e); });
         relayTimer = setTimeout(() => { if (!opened && !dead) cb.onError && cb.onError(new Error("No room with that code, or the connection is blocked")); }, 12000);
       };
       timer = setTimeout(startMq, 6000);                       // direct link not up after a few seconds: also try the relay
@@ -126,7 +126,7 @@
         const dial = () => {
           attempt++;
           const c = peer.connect("raildash-" + code, { reliable: true, serialization: "json" });
-          wire(c, { onOpen: l => { if (opened) { try { c.close(); } catch (e) {} return; } opened = true; clearTimeout(timer); clearTimeout(relayTimer); try { mq && mq.close(); } catch (e) {} cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: cb.onClose, onError: e => { if (opened) return; if (attempt < 2) setTimeout(() => { if (!dead && !opened) dial(); }, 500); else startMq(); } }, {});
+          wire(c, { onOpen: l => { if (opened) { try { c.close(); } catch (e) {} return; } opened = true; l.send({ k: "~" }); clearTimeout(timer); clearTimeout(relayTimer); try { mq && mq.close(); } catch (e) {} cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: cb.onClose, onError: e => { if (opened) return; if (attempt < 2) setTimeout(() => { if (!dead && !opened) dial(); }, 500); else startMq(); } }, {});
         };
         peer.on("open", dial);
         peer.on("error", () => { if (!opened) startMq(); });

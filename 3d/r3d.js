@@ -8,7 +8,7 @@ import { ShaderPass } from "./lib/postprocessing/ShaderPass.js";
 import { OutputPass } from "./lib/postprocessing/OutputPass.js";
 
 const LANE_W = 2.2, ROOF = 2.6, RAMP_LEN = 5;
-const SP = 16, NSLOT = 11, ARM_N = 6, ARM_LEN = 120, JR = 8, ARC = Math.PI * 8 / 2;            // street is built from 16 m segments that are recycled as they pass
+const SP = 16, NSLOT = 11, ARM_N = 6, ARM_LEN = 120, JR = 8;            // street is built from 16 m segments that are recycled as they pass
 const BEND = 0.00042;                 // base curved-world strength (the road bows down toward the horizon)
 const BEND_U = { value: new THREE.Vector2(0, -BEND) };   // x: sideways bend, y: hills (negative = falls away, positive = climbs)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -473,7 +473,7 @@ export class Renderer3D {
   // a cross street: ground + rails along local -z (static, no scrolling) and a few street slots, rotated to run left or right
   makeArm(sd) {
     const M = this.mats, g = new THREE.Group(); this.scene.add(g); g.rotation.y = -sd * Math.PI / 2; g.visible = false;
-    const L = ARM_LEN, zc = -L / 2, SEG = L / 2;
+    const L = ARM_LEN + 16, zc = -ARM_LEN / 2 + 8, SEG = L / 2;
     const pg2 = new THREE.PlaneGeometry(6.8, L, 1, SEG); pg2.rotateX(-Math.PI / 2); const gr = new THREE.Mesh(pg2, this.armMats.ground); gr.position.set(0, 0.004, zc); gr.receiveShadow = true; g.add(gr);
     for (const lx of [-LANE_W, 0, LANE_W]) for (const off of [-0.72, 0.72]) {
       const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.17, L, 1, 1, SEG), M.rail); r.position.set(lx + off, 0.1, zc); g.add(r);
@@ -667,9 +667,9 @@ export class Renderer3D {
     const { objs, player, particles, time, speed, camX, camY, shake, flash, state, sky, turns, routes, partner, down, inv } = st;
     const wh = st.whip, jl = st.jlist || [];
     // while a turn is in progress the street stands still and the runner (and camera) swing round a quarter circle
-    const sw = wh ? clamp((st.dist - wh.g) / ARC, 0, 1) : 0, phi = sw * Math.PI / 2, dist = wh ? wh.g : st.dist;
+    const wR = wh ? JR / Math.tan(wh.ang / 2) : 1, sw = wh ? clamp((st.dist - wh.g) / (wR * wh.ang), 0, 1) : 0, phi = sw * (wh ? wh.ang : 0), dist = wh ? wh.g : st.dist;
     this.zoff = st.dist - dist;
-    const ra = wh ? -wh.sd * phi : 0, pathX = wh ? wh.sd * JR * (1 - Math.cos(phi)) : 0, pathZ = wh ? -JR * Math.sin(phi) : 0;
+    const ra = wh ? -wh.sd * phi : 0, pathX = wh ? wh.sd * wR * (1 - Math.cos(phi)) : 0, pathZ = wh ? -wR * Math.sin(phi) : 0;
     const rot = (x, z) => [pathX + x * Math.cos(ra) + z * Math.sin(ra), pathZ - x * Math.sin(ra) + z * Math.cos(ra)];
     const night = sky.night, tmp = this.tmpC;
     // sky + fog + lights follow the day -> dusk -> night cycle
@@ -714,15 +714,15 @@ export class Renderer3D {
     for (const a of this.arms) a.g.visible = !!jn;
     this.plazaFloor.visible = !!jn;
     if (jn) {
-      const cz = -(jn.g + JR - dist);
+      const cz = -(jn.g + JR - dist), aR = JR / Math.tan(jn.ang / 2), aL = aR * jn.ang;
       this.plazaFloor.position.z = cz;
       for (const a of this.arms) {
-        a.g.position.set(0, 0, cz);
+        a.g.position.set(a.sd * aR * (1 - Math.cos(jn.ang)), 0, cz + JR - aR * Math.sin(jn.ang)); a.g.rotation.y = -a.sd * jn.ang;
         const th = a.sd < 0 ? jn.tl : jn.tr;
         a.slots.forEach((sl, i) => {
           const k = jn.g / SP + 1 + i;
           if (sl.k !== k || sl.th !== th) { this.configSlot(sl, k, th); sl.th = th; }
-          sl.g.position.z = -(16 + 16 * (i + 1) - ARC);
+          sl.g.position.z = -(8 + 16 * (i + 1) - aL);
         });
       }
     }

@@ -108,9 +108,10 @@ let lives = 3, inv = 0, boost = 0, streak = 0, streakT = 0, bonus = 0, nextCP = 
 const comboMult = () => 1 + Math.min(4, (streak / 8) | 0);
 let juncN = 0, juncObj = null, turns = [], routes = [], curTheme = 0, whip = null, jPast = null;   // routes: where the scenery changes (each turn leads to a different district)
 const THEME_NAMES = ["DOWNTOWN", "NEON STRIP", "HARBOR"];
-const WHIP_LEN = Math.PI * 8 / 2;                                  // a quarter circle of radius 8 m through the junction
-const jEntry = n => ({ g: juncPos(n), n, tl: (curTheme + 1) % 3, tr: (curTheme + 2) % 3 });
-function startTurn(n, dir) { if (whip) return; const e = jEntry(n); whip = { sd: dir, g: e.g, n, ent: e }; }
+const jAng = n => 0.95 + hsh(n * 3 + 1) * 0.5;                    // each junction branches off at its own angle (about 55-83 degrees), not always a right angle
+const jLen = a => 8 / Math.tan(a / 2) * a;                         // arc length of the swing: radius chosen so the side street leaves from the plaza centre
+const jEntry = n => { const a = jAng(n); return { g: juncPos(n), n, tl: (curTheme + 1) % 3, tr: (curTheme + 2) % 3, ang: a, len: jLen(a) }; };
+function startTurn(n, dir) { if (whip) return; const e = jEntry(n); whip = { sd: dir, g: e.g, n, ent: e, ang: e.ang, len: e.len }; }
 function addTurn(n, d0, dir) { turns.push({ n, d0, dir }); curTheme = (curTheme + (dir < 0 ? 1 : 2)) % 3; routes.push({ d0, th: curTheme }); }   // index of the next fork, the gate in play, and the turns taken so far
 let srng = Math.random, nextSeed = null;     // the track is built from a seeded generator so two phones get the very same world
 let magnet = 0, jumpBuf = 0, bumpT = 0, toast = "", toastT = 0, nextMile = 1000;
@@ -788,7 +789,7 @@ function update(dt) {
       vib(12);
       juncN++; juncObj = null;
     }
-    if (whip && dist >= whip.g + WHIP_LEN) { addTurn(whip.n, whip.g + 16, whip.sd); whip = null; }   // the turn is done: the side street becomes the street
+    if (whip && dist >= whip.g + whip.len) { addTurn(whip.n, whip.g + 16, whip.sd); whip = null; }   // the turn is done: the side street becomes the street
     if (jPast && dist > jPast.g + 40) jPast = null;
     turns = turns.filter(t => dist - t.d0 < 330);
   }

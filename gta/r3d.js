@@ -371,7 +371,7 @@ export class Renderer3D {
     this.mats = {}; this.live = new Map(); this.tmpV = new THREE.Vector3(); this.tmpC = new THREE.Color();
     this.buildMaterials(); this.buildSky(); this.buildEnvironment(); this.buildLights();
     this.buildTrack(); this.buildStreet(); this.buildPlayer(); this.me = this.grabRunner(); this.buildPlayer(true); this.pal = this.grabRunner(); this.pal.P.visible = false; this.buildPools();
-    bendTree(this.scene); bendTree(this.lowProto); bendTree(this.highProto); bendTree(this.magProto);
+    bendTree(this.scene); bendTree(this.lowProto); bendTree(this.highProto); bendTree(this.magProto); bendTree(this.boostProto);
     this.buildPost();
     this.resize(innerWidth, innerHeight, window.devicePixelRatio || 1);
   }
@@ -628,6 +628,9 @@ export class Renderer3D {
     const mg = new THREE.Group(); const arc = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.14, 10, 20, Math.PI), M.magRed); arc.rotation.z = 0; mg.add(arc);
     for (const sx of [-1, 1]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.2, 10), M.magTip); t.position.set(sx * 0.42, -0.02, 0); mg.add(t); }
     this.magProto = mg;
+    const bg = new THREE.Group(), bm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.15, 1.0, 0.8).multiplyScalar(3), toneMapped: false });
+    bg.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.38), bm)); const brg = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.04, 6, 24), bm); brg.rotation.x = Math.PI / 2; bg.add(brg);
+    this.boostProto = bg;
     this.objMesh = new Map();
     // particles
     const N = 320; this.pN = N;
@@ -664,7 +667,7 @@ export class Renderer3D {
     // keep three lanes (plus a little margin) in view on tall phone screens, so widen the vertical FOV in portrait
     const a = W / H, halfW = 4.7, dcam = 8.4;
     this.cam.fov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.atan2(halfW, dcam) < 1 ? (halfW / dcam) / a : 1)), 48, 84);
-    this.cam.updateProjectionMatrix();
+    this.baseFov = this.cam.fov; this.cam.updateProjectionMatrix();
   }
 
   toScreen(x, y, z) {
@@ -702,6 +705,8 @@ export class Renderer3D {
     // camera: chase cam behind and above the runner, leaning into lane changes
     const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.5 : 0, sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.4 : 0;
     const camPosX = camX * 0.9 + sx, camPosY = 3.7 + (camY - 2.4) * 0.8 + sy;
+    this.fovK = (this.fovK || 0) + ((st.boost > 0 ? 10 : 0) - (this.fovK || 0)) * 0.08;
+    if (this.baseFov) { this.cam.fov = this.baseFov + this.fovK; this.cam.updateProjectionMatrix(); }
     this.cam.position.set(camPosX, camPosY, 8.2);
     this.cam.lookAt(camX * 0.55, 1.35 + (camY - 2.4) * 0.35, -13);
     this.cam.rotation.z = clamp((player.lane * 2.2 - player.x) * 0.012, -0.03, 0.03) - kx * 35;   // lean into the bend
@@ -735,7 +740,7 @@ export class Renderer3D {
     this.sunTarget.position.set(0, 0, -6); this.sun.position.set(-9, 13, 0);
     this.sun.shadow.camera.updateProjectionMatrix();
 
-    const u = this.post.uniforms; u.uFlash.value = flash; u.uCA.value = clamp((speed - 20) / 26, 0, 1) * 0.5 + flash * 0.6; u.uTime.value = time % 10; u.uNight.value = night;
+    const u = this.post.uniforms; u.uFlash.value = flash; u.uCA.value = clamp((speed - 20) / 26, 0, 1) * 0.5 + flash * 0.6 + (st.boost > 0 ? 0.5 : 0); u.uTime.value = time % 10; u.uNight.value = night;
     this.composer.render();
     this.adapt(performance.now() - t0 + 0, st);
   }
@@ -754,12 +759,14 @@ export class Renderer3D {
         const cl = this.coinCols[o.c || 0]; cm.setColorAt(ci, cl); cr.setColorAt(ci, cl); ci++;
         continue;
       }
+      if (o.gone) continue;                                   // smashed through while boosting
       let g = this.objMesh.get(o);
       if (!g) {
         if (o.t === "train") g = this.makeTrain(o);
         else if (o.t === "low") g = this.lowProto.clone();
         else if (o.t === "high") g = this.highProto.clone();
         else if (o.t === "magnet") g = this.magProto.clone();
+        else if (o.t === "boost") g = this.boostProto.clone();
         else if (o.t === "junc") g = this.makeGate();
         else continue;
         bendTree(g); this.scene.add(g); this.objMesh.set(o, g);
@@ -773,7 +780,7 @@ export class Renderer3D {
       } else if (o.t === "train") {
         g.position.set(o.lane * LANE_W, 0, -o.z);
         const b = g.userData.beam; if (b) b.visible = night > 0.05 || true;
-      } else if (o.t === "magnet") {
+      } else if (o.t === "magnet" || o.t === "boost") {
         if (o.taken) { g.visible = false; continue; }
         g.visible = true; g.position.set(o.lane * LANE_W, o.y + Math.sin(time * 3) * 0.1, -o.z); g.rotation.set(0, time * 2, 0);
       } else g.position.set(o.lane * LANE_W, 0, -o.z);

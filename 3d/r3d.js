@@ -478,6 +478,7 @@ export class Renderer3D {
     for (const lx of [-LANE_W, 0, LANE_W]) for (const off of [-0.72, 0.72]) {
       const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.17, L, 1, 1, SEG), M.rail); r.position.set(lx + off, 0.1, zc); g.add(r);
     }
+    const rg = new THREE.PlaneGeometry(15, L, 1, SEG); rg.rotateX(-Math.PI / 2); const road = new THREE.Mesh(rg, this.plazaMat); road.position.set(0, 0.002, zc); road.receiveShadow = true; g.add(road);
     const slots = []; for (let i = 0; i < ARM_N; i++) slots.push(this.makeSlot(g));
     return { g, sd, slots };
   }
@@ -499,13 +500,21 @@ export class Renderer3D {
     const bal = cl(M.ballast); bal.map.repeat.set(1, ARM_LEN / 3.4); bal.bumpMap.repeat.copy(bal.map.repeat);
     this.armMats = { ground: bal };
     for (let i = 0; i < NSLOT; i++) this.slots.push(this.makeSlot(sc));
+    this.plazaMat = patch(new S({ color: 0x3b3a40, roughness: 0.95 }));
     this.arms = [-1, 1].map(sd => this.makeArm(sd));
     const fg = new THREE.PlaneGeometry(34, SP); fg.rotateX(-Math.PI / 2);
-    this.plazaFloor = new THREE.Mesh(fg, patch(new S({ color: 0x3b3a40, roughness: 0.95 }))); this.plazaFloor.position.y = 0.012; this.plazaFloor.receiveShadow = true; this.plazaFloor.visible = false; sc.add(this.plazaFloor);
+    this.plazaFloor = new THREE.Mesh(fg, this.plazaMat); this.plazaFloor.position.y = 0.012; this.plazaFloor.receiveShadow = true; this.plazaFloor.visible = false; sc.add(this.plazaFloor);
     this.jcs = []; this.armSig = "";
   }
 
-  isPlaza(k) { const c = k * SP + SP / 2; for (const j of this.jcs) if (j != null && Math.abs(c - j) < 1) return true; return false; }
+  isPlaza(k) {                                              // the plaza slot itself, plus the main-street slots a slanted side street cuts through
+    const c = k * SP + SP / 2;
+    for (const j of this.jcs) {
+      const d = c - j.c; if (Math.abs(d) < 1) return true;
+      if (d > 1) { const ct = 1 / Math.tan(j.ang), a = 8 * ct - 10, b = 42 * ct + 10; if (d + 8 > a && d - 8 < b) return true; }
+    }
+    return false;
+  }
 
   configSlot(s, k, thOv) {
     s.k = k; const M = this.mats, rows = [[7.9, 0], [19, 1]], th = thOv !== undefined ? thOv : themeAt(k * SP + SP / 2, this.routes), T = THEMES[th];
@@ -712,13 +721,13 @@ export class Renderer3D {
 
     this.routes = routes || [];
     const jsig = jl.map(j => j.g).join(",");
-    if (this.routes.length !== this.nRoutes || jsig !== this.jsig) { this.nRoutes = this.routes.length; this.jsig = jsig; this.jcs = jl.map(j => j.g + JR); for (const sl of this.slots) sl.k = -999999; }   // a new district / junction: rebuild the street ahead
+    if (this.routes.length !== this.nRoutes || jsig !== this.jsig) { this.nRoutes = this.routes.length; this.jsig = jsig; this.jcs = jl.map(j => ({ c: j.g + JR, ang: j.ang })); for (const sl of this.slots) sl.k = -999999; }   // a new district / junction: rebuild the street ahead
     const jn = jl.find(j => j.g + JR - dist > -30 && j.g + JR - dist < 210);
     for (const a of this.arms) a.g.visible = !!jn;
     this.plazaFloor.visible = !!jn;
     if (jn) {
       const cz = -(jn.g + JR - dist), aR = JR / Math.tan(jn.ang / 2), aL = aR * jn.ang;
-      this.plazaFloor.position.z = cz;
+      { const ct = 1 / Math.tan(jn.ang), dm = Math.ceil((42 * ct + 18 - 8) / SP) * SP + 8; this.plazaFloor.scale.z = (dm + 8) / SP; this.plazaFloor.position.z = cz - (dm - 8) / 2; }
       for (const a of this.arms) {
         a.g.position.set(a.sd * aR * (1 - Math.cos(jn.ang)), 0, cz + JR - aR * Math.sin(jn.ang)); a.g.rotation.y = -a.sd * jn.ang;
         const th = a.sd < 0 ? jn.tl : jn.tr;

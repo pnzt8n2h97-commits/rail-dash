@@ -371,7 +371,7 @@ export class Renderer3D {
     this.mats = {}; this.live = new Map(); this.tmpV = new THREE.Vector3(); this.tmpC = new THREE.Color();
     this.buildMaterials(); this.buildSky(); this.buildEnvironment(); this.buildLights();
     this.buildTrack(); this.buildStreet(); this.buildPlayer(); this.me = this.grabRunner(); this.buildPlayer(true); this.pal = this.grabRunner(); this.pal.P.visible = false; this.buildPools();
-    bendTree(this.scene); bendTree(this.lowProto); bendTree(this.highProto); bendTree(this.magProto); bendTree(this.boostProto);
+    bendTree(this.scene); bendTree(this.lowProto); bendTree(this.highProto); bendTree(this.magProto); for (const k in this.itemProto) bendTree(this.itemProto[k]);
     this.buildPost();
     this.resize(innerWidth, innerHeight, window.devicePixelRatio || 1);
   }
@@ -631,6 +631,18 @@ export class Renderer3D {
     const bg = new THREE.Group(), bm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.15, 1.0, 0.8).multiplyScalar(3), toneMapped: false });
     bg.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.38), bm)); const brg = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.04, 6, 24), bm); brg.rotation.x = Math.PI / 2; bg.add(brg);
     this.boostProto = bg;
+    // special pickups: bright unlit shapes so they glow in the bloom
+    const glowM = (r, g2, b2) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g2, b2).multiplyScalar(2.8), toneMapped: false, side: THREE.DoubleSide });
+    const labelTex = (txt, col) => { const c = document.createElement("canvas"); c.width = c.height = 128; const x = c.getContext("2d"); x.fillStyle = "rgba(10,6,24,.75)"; x.beginPath(); x.arc(64, 64, 58, 0, 7); x.fill(); x.lineWidth = 8; x.strokeStyle = col; x.stroke(); x.fillStyle = col; x.font = "900 58px system-ui,sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(txt, 64, 68); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+    this.itemProto = { boost: bg };
+    const hs = new THREE.Shape(); hs.moveTo(0, -0.38); hs.bezierCurveTo(-0.6, 0.05, -0.38, 0.5, 0, 0.22); hs.bezierCurveTo(0.38, 0.5, 0.6, 0.05, 0, -0.38);
+    const heart = new THREE.Mesh(new THREE.ExtrudeGeometry(hs, { depth: 0.14, bevelEnabled: false }), glowM(1.0, 0.18, 0.4)); heart.position.z = -0.07; const hg = new THREE.Group(); hg.add(heart); hg.scale.setScalar(1.15); this.itemProto.heart = hg;
+    const ss = new THREE.Shape(); ss.moveTo(-0.34, 0.36); ss.lineTo(0.34, 0.36); ss.lineTo(0.34, -0.02); ss.quadraticCurveTo(0.3, -0.3, 0, -0.46); ss.quadraticCurveTo(-0.3, -0.3, -0.34, -0.02); ss.lineTo(-0.34, 0.36);
+    const shd = new THREE.Mesh(new THREE.ExtrudeGeometry(ss, { depth: 0.12, bevelEnabled: false }), glowM(0.25, 0.6, 1.0)); shd.position.z = -0.06; const sg2 = new THREE.Group(); sg2.add(shd); sg2.scale.setScalar(1.15); this.itemProto.shield = sg2;
+    const dm2 = new THREE.Group(); dm2.add(new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: labelTex("x2", "#ffd23f"), transparent: true, toneMapped: false, side: THREE.DoubleSide }))); this.itemProto.double = dm2;
+    const sl = new THREE.Group(); sl.add(new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: labelTex("\u23f1", "#b78cff"), transparent: true, toneMapped: false, side: THREE.DoubleSide }))); this.itemProto.slow = sl;
+    const jk = new THREE.Group(); jk.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.42), glowM(0.15, 1.0, 0.4))); const jr = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 24), glowM(1.0, 0.85, 0.2)); jr.rotation.x = Math.PI / 2.4; jk.add(jr); this.itemProto.jackpot = jk;
+    for (const k in this.itemProto) this.itemProto[k].scale.multiplyScalar(1.4);   // a bit bigger so they read at speed
     this.objMesh = new Map();
     // particles
     const N = 320; this.pN = N;
@@ -732,6 +744,8 @@ export class Renderer3D {
     this.drawObjects(objs, player, time, night);
     this.drawPlayer(player, down ? "over" : state, time, this.me);
     this.me.P.visible = !(inv > 0 && Math.floor(time * 12) % 2);                         // blink while briefly invulnerable after a revive
+    if (!this.bubble) { this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.6, 1.0).multiplyScalar(1.6), transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); this.scene.add(this.bubble); }
+    this.bubble.visible = !!st.shield; if (st.shield) { this.bubble.position.set(this.me.P.position.x, this.me.P.position.y + 1.05, 0); this.bubble.scale.setScalar(1 + Math.sin(time * 6) * 0.03); }
     this.pal.P.visible = !!partner;
     if (partner) this.drawPlayer(partner, partner.down ? "over" : "play", time, this.pal);
     this.drawParticles(particles);
@@ -766,7 +780,7 @@ export class Renderer3D {
         else if (o.t === "low") g = this.lowProto.clone();
         else if (o.t === "high") g = this.highProto.clone();
         else if (o.t === "magnet") g = this.magProto.clone();
-        else if (o.t === "boost") g = this.boostProto.clone();
+        else if (this.itemProto[o.t]) g = this.itemProto[o.t].clone();
         else if (o.t === "junc") g = this.makeGate();
         else continue;
         bendTree(g); this.scene.add(g); this.objMesh.set(o, g);
@@ -780,7 +794,7 @@ export class Renderer3D {
       } else if (o.t === "train") {
         g.position.set(o.lane * LANE_W, 0, -o.z);
         const b = g.userData.beam; if (b) b.visible = night > 0.05 || true;
-      } else if (o.t === "magnet" || o.t === "boost") {
+      } else if (o.t === "magnet" || this.itemProto[o.t]) {
         if (o.taken) { g.visible = false; continue; }
         g.visible = true; g.position.set(o.lane * LANE_W, o.y + Math.sin(time * 3) * 0.1, -o.z); g.rotation.set(0, time * 2, 0);
       } else g.position.set(o.lane * LANE_W, 0, -o.z);

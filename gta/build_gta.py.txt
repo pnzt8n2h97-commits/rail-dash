@@ -148,6 +148,8 @@ h=must(h,'  demo = false;\n  reset();\n  state = "play";','  demo = false; docum
 h=h.replace('toast = "★ " + nextMile;','toast = "+$" + nextMile + " RESPECT";')
 # sky: permanent golden hour in the daytime phases
 h=must(h,'const SKY = [["#2a1260", "#ff6f91", "#ffc371"], ["#101a4d", "#6a4bb8", "#ff9a8b"],','const SKY = [["#2f6fb0", "#f0a35c", "#ffd9a2"], ["#1b2d63", "#c85f5a", "#ffae78"],')
+h=must(h,'cx = W / 2, ey = 12;','cx = W / 2, ey = 100;')
+h=must(h,'const y0 = 12 + Math.round(Math.min(W, 500) * 0.075) + 14 + 40;','const y0 = 12 + Math.round(Math.min(W, 500) * 0.075) + 14 + 40 + 70;')
 # HUD: cash, wanted stars, radar
 i=h.index('  const fs = Math.round(Math.min(W, 500) * 0.075);'); j=h.index('  if (magnet > 0) {',i)
 hud='''  const fs = Math.round(Math.min(W, 500) * 0.075);

@@ -64,16 +64,16 @@ function palmGeos() {
 }
 '''
 r=must(r,'export class Renderer3D {',palm+'\nexport class Renderer3D {')
-r=must(r,'      const rafter = new THREE.Mesh(box, M.steel);','''      s.palms = [];
+r=must(r,'    const rafter = new THREE.Mesh(box, M.steel);','''      s.palms = [];
       if (!this.palmG) { this.palmG = palmGeos(); this.palmM = { f: patch(new THREE.MeshStandardMaterial({ map: frondTex(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8 })), t: patch(new THREE.MeshStandardMaterial({ color: 0x6b5238, roughness: 0.95 })) }; }
       for (let q = 0; q < 2; q++) {
         const pg2 = new THREE.Group(), tr = new THREE.Mesh(this.palmG.trunk, this.palmM.t), fm = new THREE.Mesh(this.palmG.fronds, this.palmM.f);
         tr.castShadow = true; pg2.add(tr, fm); g.add(pg2); s.palms.push(pg2);
       }
-      const rafter = new THREE.Mesh(box, M.steel);''')
-r=must(r,'      const sg = s.signs[sd > 0 ? 1 : 0], sid = k * 2 + (sd > 0 ? 1 : 0);','''      const pm = s.palms[sd > 0 ? 1 : 0], pid = k * 2 + (sd > 0 ? 1 : 0);
+    const rafter = new THREE.Mesh(box, M.steel);''')
+r=must(r,'      const sg = s.signs[sd > 0 ? 1 : 0], sid = (k + th * 7919) * 2 + (sd > 0 ? 1 : 0);','''      const pm = s.palms[sd > 0 ? 1 : 0], pid = k * 2 + (sd > 0 ? 1 : 0);
       pm.visible = hash(pid * 19 + 4) < 0.78; pm.position.set(sd * (6.2 + hash(pid * 29) * 0.9), 0.62, (hash(pid * 37 + 1) - 0.5) * 9); pm.rotation.y = hash(pid * 43) * 6.28; pm.scale.setScalar(0.85 + hash(pid * 47 + 2) * 0.5);
-      const sg = s.signs[sd > 0 ? 1 : 0], sid = k * 2 + (sd > 0 ? 1 : 0);''')
+      const sg = s.signs[sd > 0 ? 1 : 0], sid = (k + th * 7919) * 2 + (sd > 0 ? 1 : 0);''')
 
 # GTA-style protagonist: realistic proportions, tank top with back print, tattoo sleeves, bandana, shades, baggy jeans, chunky sneakers
 i=r.index('  buildPlayer(alt) {'); j=r.index('  buildPools() {')

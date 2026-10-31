@@ -10,6 +10,48 @@
     { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:global.stun.twilio.com:3478", "stun:stun.cloudflare.com:3478"] },
     { urls: ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443", "turns:openrelay.metered.ca:443?transport=tcp"], username: "openrelayproject", credential: "openrelayproject" }
   ] };
+  const MQTTJS = "https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js";
+  const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
+  const loadMqtt = () => new Promise((res, rej) => {
+    if (window.mqtt) return res();
+    const sc = document.createElement("script"); sc.src = MQTTJS; sc.onload = res; sc.onerror = () => rej(new Error("Couldn't load the relay service")); document.head.appendChild(sc);
+  });
+  // ---- relay transport: when the phones can't reach each other directly (strict NAT / mobile data), messages go through a public MQTT broker ----
+  function mqttLink(code, role, cb, onFail) {
+    let open = false, dead = false, cl = null;
+    const tIn = "rd1/" + code + "/" + (role === "host" ? "g" : "h"), tOut = "rd1/" + code + "/" + (role === "host" ? "h" : "g");
+    const pub = o => { try { if (cl && cl.connected) cl.publish(tOut, JSON.stringify(o)); } catch (e) {} };
+    const link = { send: m => { if (open) pub({ m }); }, close: () => { pub({ bye: 1 }); dead = true; try { cl && cl.end(true); } catch (e) {} } };
+    const connect = i => {
+      if (dead) return;
+      let up = false;
+      cl = window.mqtt.connect(BROKERS[i], { clientId: "rd" + Math.random().toString(36).slice(2, 10), connectTimeout: 6000, reconnectPeriod: 0, clean: true });
+      cl.on("connect", () => {
+        up = true;
+        cl.subscribe(tIn, { qos: 0 }, () => {
+          if (role !== "guest") return;
+          const hello = () => { if (open || dead) return; pub({ hello: 1 }); setTimeout(hello, 1000); };
+          hello();
+        });
+      });
+      cl.on("message", (t, buf) => {
+        let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; }
+        if (d.hello && role === "host") { pub({ welcome: 1 }); if (!open && !(cb.busy && cb.busy())) { open = true; cb.onOpen && cb.onOpen(link); } }
+        else if (d.welcome && role === "guest") { if (!open) { open = true; cb.onOpen && cb.onOpen(link); } }
+        else if (d.bye) { if (open) { open = false; cb.onClose && cb.onClose(); } }
+        else if (d.m && open) cb.onMsg && cb.onMsg(d.m);
+      });
+      cl.on("error", () => {});
+      cl.on("close", () => {
+        if (dead) return;
+        if (!up) { if (i + 1 < BROKERS.length) connect(i + 1); else onFail && onFail(new Error("Relay unavailable")); }
+        else if (open) { open = false; cb.onClose && cb.onClose(); }
+      });
+    };
+    loadMqtt().then(() => connect(0)).catch(e => onFail && onFail(e));
+    return link;
+  }
+
   const loadPeer = () => new Promise((res, rej) => {
     if (window.Peer) return res();
     const s = document.createElement("script"); s.src = PEERJS; s.onload = res; s.onerror = () => rej(new Error("Couldn't load the pairing service")); document.head.appendChild(s);
@@ -44,19 +86,24 @@
   window.RDNet = {
     newCode,
     host(cb) {
-      let peer, code, dead = false, tries = 0, conn = null;
-      const stop = () => { dead = true; try { peer && peer.destroy(); } catch (e) {} };
+      let peer, code, dead = false, tries = 0, conn = null, mq = null, webOpen = false, mqOpen = false;
+      const stop = () => { dead = true; clearTimeout(annT); try { peer && peer.destroy(); } catch (e) {} try { mq && mq.close(); } catch (e) {} };
       if (LOCAL) { code = newCode(); const l = localLink(code, "host", cb); return { stop: () => { l.close(); }, link: l }; }
+      const webCb = { onOpen: l => { if (mqOpen) { try { l.close(); } catch (e) {} return; } webOpen = true; cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: () => { webOpen = false; cb.onClose && cb.onClose(); }, onError: cb.onError };
+      const mqCb = { busy: () => webOpen, onOpen: l => { mqOpen = true; cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: () => { mqOpen = false; cb.onClose && cb.onClose(); } };
+      let announced = false, annT;
+      const announce = () => { if (announced || dead) return; announced = true; clearTimeout(annT); cb.onCode && cb.onCode(code); if (!mq) mq = mqttLink(code, "host", mqCb, () => {}); };
       const go = () => {
-        code = newCode();
+        code = newCode(); announced = false; clearTimeout(annT);
+        annT = setTimeout(announce, 4500);                      // pairing broker slow or blocked: the room still works through the relay
         loadPeer().then(() => {
           if (dead) return;
           peer = new window.Peer("raildash-" + code, { config: ICE });
           peer.on("disconnected", () => { if (!dead) try { peer.reconnect(); } catch (e) {} });
-          peer.on("open", () => cb.onCode && cb.onCode(code));
-          peer.on("connection", c => { if (conn && conn.open) { c.close(); return; } conn = c; wire(c, cb, { current: () => conn === c }); });
-          peer.on("error", e => { if (e && e.type === "unavailable-id" && ++tries < 5) { try { peer.destroy(); } catch (x) {} go(); } else cb.onError && cb.onError(e); });
-        }).catch(e => cb.onError && cb.onError(e));
+          peer.on("open", announce);
+          peer.on("connection", c => { if (conn && conn.open) { c.close(); return; } conn = c; wire(c, webCb, { current: () => conn === c }); });
+          peer.on("error", e => { if (e && e.type === "unavailable-id" && ++tries < 5 && !announced) { try { peer.destroy(); } catch (x) {} go(); } });
+        }).catch(() => {});
       };
       go();
       return { stop };
@@ -64,23 +111,27 @@
     join(code, cb) {
       code = String(code || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
       if (LOCAL) { const l = localLink(code, "guest", cb); return { stop: () => l.close() }; }
-      let peer, dead = false, timer;
+      let peer, dead = false, timer, relayTimer, opened = false, mq = null;
+      const startMq = () => {
+        if (mq || dead || opened) return;
+        mq = mqttLink(code, "guest", { onOpen: l => { if (opened) return; opened = true; clearTimeout(timer); clearTimeout(relayTimer); cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: cb.onClose }, e => { if (!opened) cb.onError && cb.onError(e); });
+        relayTimer = setTimeout(() => { if (!opened && !dead) cb.onError && cb.onError(new Error("No room with that code, or the connection is blocked")); }, 12000);
+      };
+      timer = setTimeout(startMq, 6000);                       // direct link not up after a few seconds: also try the relay
       loadPeer().then(() => {
         if (dead) return;
         peer = new window.Peer(undefined, { config: ICE });
         peer.on("disconnected", () => { if (!dead) try { peer.reconnect(); } catch (e) {} });
-        let attempt = 0, opened = false;
+        let attempt = 0;
         const dial = () => {
           attempt++;
           const c = peer.connect("raildash-" + code, { reliable: true, serialization: "json" });
-          wire(c, { onOpen: l => { opened = true; clearTimeout(timer); cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: cb.onClose, onError: e => { if (!opened && attempt < 3) { clearTimeout(timer); setTimeout(() => { if (!dead && !opened) dial(); }, 800); } else cb.onError && cb.onError(e); } }, {});
-          clearTimeout(timer);
-          timer = setTimeout(() => { if (opened || dead) return; try { c.close(); } catch (e) {} if (attempt < 3) dial(); else cb.onError && cb.onError(new Error("Couldn't connect. Check the code, and that you are both online")); }, 15000);
+          wire(c, { onOpen: l => { if (opened) { try { c.close(); } catch (e) {} return; } opened = true; clearTimeout(timer); clearTimeout(relayTimer); try { mq && mq.close(); } catch (e) {} cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: cb.onClose, onError: e => { if (opened) return; if (attempt < 2) setTimeout(() => { if (!dead && !opened) dial(); }, 500); else startMq(); } }, {});
         };
         peer.on("open", dial);
-        peer.on("error", e => cb.onError && cb.onError(e));
-      }).catch(e => cb.onError && cb.onError(e));
-      return { stop: () => { dead = true; clearTimeout(timer); try { peer && peer.destroy(); } catch (e) {} } };
+        peer.on("error", () => { if (!opened) startMq(); });
+      }).catch(() => startMq());
+      return { stop: () => { dead = true; clearTimeout(timer); clearTimeout(relayTimer); try { peer && peer.destroy(); } catch (e) {} try { mq && mq.close(); } catch (e) {} } };
     }
   };
 })();

@@ -8,7 +8,7 @@ import { ShaderPass } from "../3d/lib/postprocessing/ShaderPass.js";
 import { OutputPass } from "../3d/lib/postprocessing/OutputPass.js";
 
 const LANE_W = 2.2, ROOF = 2.6, RAMP_LEN = 5;
-const SP = 16, NSLOT = 11, ARM_N = 6, ARM_LEN = 120, JR = 8;            // street is built from 16 m segments that are recycled as they pass
+const SP = 16, NSLOT = 11, ARM_N = 11, ARM_LEN = 190, JR = 8;            // street is built from 16 m segments that are recycled as they pass
 const BEND = 0.00042;                 // base curved-world strength (the road bows down toward the horizon)
 const BEND_U = { value: new THREE.Vector2(0, -BEND) };   // x: sideways bend, y: hills (negative = falls away, positive = climbs)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -772,6 +772,9 @@ export class Renderer3D {
     this.cam.rotateZ(clamp((player.lane * 2.2 - player.x) * 0.012, -0.03, 0.03));
     this.cam.updateMatrixWorld();
     this.sky.position.copy(this.cam.position);
+    if (this.lastWh && !wh) this.skyAcc = (this.skyAcc || 0) + this.lastRa;     // the turn just finished: keep the sky where it was in the world
+    if (wh) this.lastRa = -wh.sd * wh.ang; this.lastWh = !!wh; if (st.dist < 60) this.skyAcc = 0;
+    this.sky.rotation.y = -(this.skyAcc || 0);
     for (const sl of this.skyline) { const f = rot(this.cam.position.x * 0.92 - pathX, -sl.dist), px = wh ? f[0] : this.cam.position.x * 0.92, pz = wh ? f[1] : this.cam.position.z - sl.dist; sl.a.position.set(px, sl.hgt / 2 - 6, pz); sl.a.rotation.y = ra; sl.b.position.copy(sl.a.position); sl.b.rotation.y = ra; }
 
     // scrolling ground

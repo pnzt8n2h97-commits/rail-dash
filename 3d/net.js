@@ -5,6 +5,11 @@
   const LOCAL = /[?&]netlocal/.test(location.search);
   const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ";
   const newCode = () => Array.from({ length: 4 }, () => ABC[(Math.random() * ABC.length) | 0]).join("");
+  // several STUN servers plus a public relay (TURN) so two phones on different networks / mobile data can still reach each other
+  const ICE = { iceServers: [
+    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:global.stun.twilio.com:3478", "stun:stun.cloudflare.com:3478"] },
+    { urls: ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443", "turns:openrelay.metered.ca:443?transport=tcp"], username: "openrelayproject", credential: "openrelayproject" }
+  ] };
   const loadPeer = () => new Promise((res, rej) => {
     if (window.Peer) return res();
     const s = document.createElement("script"); s.src = PEERJS; s.onload = res; s.onerror = () => rej(new Error("Couldn't load the pairing service")); document.head.appendChild(s);
@@ -46,7 +51,8 @@
         code = newCode();
         loadPeer().then(() => {
           if (dead) return;
-          peer = new window.Peer("raildash-" + code);
+          peer = new window.Peer("raildash-" + code, { config: ICE });
+          peer.on("disconnected", () => { if (!dead) try { peer.reconnect(); } catch (e) {} });
           peer.on("open", () => cb.onCode && cb.onCode(code));
           peer.on("connection", c => { if (conn && conn.open) { c.close(); return; } conn = c; wire(c, cb, { current: () => conn === c }); });
           peer.on("error", e => { if (e && e.type === "unavailable-id" && ++tries < 5) { try { peer.destroy(); } catch (x) {} go(); } else cb.onError && cb.onError(e); });
@@ -61,12 +67,17 @@
       let peer, dead = false, timer;
       loadPeer().then(() => {
         if (dead) return;
-        peer = new window.Peer();
-        peer.on("open", () => {
+        peer = new window.Peer(undefined, { config: ICE });
+        peer.on("disconnected", () => { if (!dead) try { peer.reconnect(); } catch (e) {} });
+        let attempt = 0, opened = false;
+        const dial = () => {
+          attempt++;
           const c = peer.connect("raildash-" + code, { reliable: true, serialization: "json" });
-          wire(c, cb, {});
-          timer = setTimeout(() => { if (!c.open) { cb.onError && cb.onError(new Error("No room with that code")); } }, 12000);
-        });
+          wire(c, { onOpen: l => { opened = true; clearTimeout(timer); cb.onOpen && cb.onOpen(l); }, onMsg: cb.onMsg, onClose: cb.onClose, onError: e => { if (!opened && attempt < 3) { clearTimeout(timer); setTimeout(() => { if (!dead && !opened) dial(); }, 800); } else cb.onError && cb.onError(e); } }, {});
+          clearTimeout(timer);
+          timer = setTimeout(() => { if (opened || dead) return; try { c.close(); } catch (e) {} if (attempt < 3) dial(); else cb.onError && cb.onError(new Error("Couldn't connect. Check the code, and that you are both online")); }, 15000);
+        };
+        peer.on("open", dial);
         peer.on("error", e => cb.onError && cb.onError(e));
       }).catch(e => cb.onError && cb.onError(e));
       return { stop: () => { dead = true; clearTimeout(timer); try { peer && peer.destroy(); } catch (e) {} } };

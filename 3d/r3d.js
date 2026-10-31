@@ -259,15 +259,19 @@ function patch(mat, uvCode) {
   mat.customProgramCacheKey = () => "p" + (uvCode || "").length + (uvCode || "").charCodeAt(30);
   return mat;
 }
-// Course layout: the road only turns where the player chose to (at a fork gate); each turn eases in and out over TURN_LEN metres.
-// Hills (crests and dips) still roll in on their own every 560 m.
-const TURN_LEN = 320, TURN_K = 0.0021;
+// Course layout: the road only turns where the player chose to (at a fork gate): a quick swing into the corner, a hold, then it
+// straightens out onto the new street. Hills (crests and dips) still roll in on their own every 560 m.
+const TURN_LEN = 170, TURN_K = 0.0046, TURN_YAW = 0.22;
+const smooth = x => x * x * (3 - 2 * x);
+const turnShape = f => f < 0.3 ? smooth(f / 0.3) : f < 0.55 ? 1 : smooth((1 - f) / 0.45);
+const THEMES = [{ tint: 0xffffff, hMul: 1, signP: 0.62 }, { tint: 0xb8a0ff, hMul: 1.1, signP: 1.0 }, { tint: 0xffe2bd, hMul: 0.45, signP: 0.4 }];   // downtown, neon strip, harbor
+function themeAt(d, routes) { let th = 0; if (routes) for (const r of routes) if (r.d0 <= d) th = r.th; return th; }
 function curveAt(d, turns) {
-  let kx = 0;
-  if (turns) for (const t of turns) { const f = (d - t.d0) / TURN_LEN; if (f > 0 && f < 1) kx += t.dir * TURN_K * Math.sin(Math.PI * f) ** 2; }
+  let kx = 0, yaw = 0;
+  if (turns) for (const t of turns) { const f = (d - t.d0) / TURN_LEN; if (f > 0 && f < 1) { const sh = turnShape(f); kx += t.dir * TURN_K * sh; yaw += t.dir * TURN_YAW * sh; } }
   const hg = Math.floor(d / 560), hf = (d - hg * 560) / 560, hb = Math.sin(Math.PI * clamp((hf - 0.1) / 0.75, 0, 1)) ** 2;
   const hill = hash(hg * 11 + 3) < 0.6 ? (hash(hg * 13 + 5) < 0.45 ? 0.00055 : -0.00055) * (0.6 + hash(hg * 17 + 7) * 0.7) : 0;
-  return { kx, ky: -0.00035 + hill * hb };
+  return { kx, yaw, ky: -0.00035 + hill * hb };
 }
 function bendTree(o) {
   o.traverse(n => {
@@ -349,6 +353,8 @@ export class Renderer3D {
     M.yellow = patch(new S({ color: 0xf2c200, roughness: 0.6 }));
     M.lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.8, 0.5).multiplyScalar(3), toneMapped: false });
     M.facade = [0, 1, 2].map(k => patch(new S({ map: texFacade(k, false), emissiveMap: texFacade(k, true), emissive: 0xffffff, emissiveIntensity: 0.3, roughness: k === 2 ? 0.25 : 0.85, metalness: k === 2 ? 0.4 : 0 }), UV_FACADE));
+    M.facadeT = [1, 2].map(th => M.facade.map((f, k) => patch(new S({ map: f.map, emissiveMap: f.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.3, color: THEMES[th].tint, roughness: f.roughness, metalness: f.metalness }), UV_FACADE)));
+    M.facadeAll = [...M.facade, ...M.facadeT.flat()];
     M.trainSide = HUES.map(h => patch(new S({ map: texTrainSide(h, false), emissiveMap: texTrainSide(h, true), emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.42, metalness: 0.55 }), UV_TRAIN));
     M.trainFront = HUES.map(h => patch(new S({ map: texTrainFront(h, false), emissiveMap: texTrainFront(h, true), emissive: 0xffffff, emissiveIntensity: 2.2, roughness: 0.4, metalness: 0.5 })));
     M.trainRoof = patch(new S({ map: texConcrete(false), color: 0xc4cad0, roughness: 0.7, metalness: 0.25 }), UV_TRAIN);
@@ -472,25 +478,25 @@ export class Renderer3D {
   }
 
   configSlot(s, k) {
-    s.k = k; const M = this.mats, rows = [[7.9, 0], [19, 1]];
+    s.k = k; const M = this.mats, rows = [[7.9, 0], [19, 1]], th = themeAt(k * SP + SP / 2, this.routes), T = THEMES[th];
     s.rafter.visible = s.hang.visible = (k % 2 === 0);
     let bi = 0;
     for (const sd of [-1, 1]) {
       for (const [inner, row] of rows) {
         const b = s.blds[bi++], id = k * 4 + (sd > 0 ? 1 : 0) + row * 2;
-        const w = 9 + hash(id * 3 + 1) * 6, h = (row ? 28 : 15) + hash(id * 5 + 2) * (row ? 40 : 30), d = SP - 1.2 - hash(id * 7 + 3) * 1.6;
+        const w = 9 + hash(id * 3 + 1) * 6, h = ((row ? 28 : 15) + hash(id * 5 + 2) * (row ? 40 : 30)) * T.hMul, d = SP - 1.2 - hash(id * 7 + 3) * 1.6;
         b.scale.set(w, h, d); b.position.set(sd * (inner + w / 2 + hash(id * 11) * 1.2), h / 2, 0);
-        b.material = M.facade[(hash(id * 13 + 7) * 3) | 0];
+        b.material = (th ? M.facadeT[th - 1] : M.facade)[(hash(id * 13 + 7) * 3) | 0];
         b.userData.id = id;
       }
       const sg = s.signs[sd > 0 ? 1 : 0], sid = k * 2 + (sd > 0 ? 1 : 0);
-      if (hash(sid * 11 + 5) < 0.62) {
+      if (hash(sid * 11 + 5) < T.signP) {
         const word = NEON_WORDS[(hash(sid * 17 + 2) * NEON_WORDS.length) | 0], col = NEON_PAL[(hash(sid * 23 + 7) * NEON_PAL.length) | 0], vert = hash(sid * 31 + 1) > 0.62;
         sg.material.map = signTex(word, col, vert); sg.material.needsUpdate = true;
         const sw = vert ? 1.5 : 6.4, sh = vert ? 6.2 : 2.3, face = s.blds[sd < 0 ? 0 : 2];
         sg.scale.set(sw, sh, 1); sg.rotation.y = sd * -Math.PI / 2;
         const half = face.scale.z / 2 - sw / 2 - 0.6;
-        sg.position.set(sd * (7.9 - 0.04), 3.6 + hash(sid * 47 + 9) * 7, (hash(sid * 41 + 3) - 0.5) * 2 * Math.max(0.2, half));
+        sg.position.set(sd * (7.9 - 0.04), Math.min(3.6 + hash(sid * 47 + 9) * 7, Math.max(3, face.scale.y - 1.5)), (hash(sid * 41 + 3) - 0.5) * 2 * Math.max(0.2, half));
         sg.userData.flicker = hash(sid * 53 + 1) > 0.8; sg.userData.sid = sid; sg.visible = true;
         // the sign sits on the inner wall of the first building row
         face.position.x = sd * (7.9 + face.scale.x / 2);
@@ -623,7 +629,7 @@ export class Renderer3D {
   /* ---------- per-frame ---------- */
   draw(st) {
     const t0 = performance.now();
-    const { objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, sky, turns, partner, down, inv } = st;
+    const { objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, sky, turns, routes, partner, down, inv } = st;
     const night = sky.night, tmp = this.tmpC;
     // sky + fog + lights follow the day -> dusk -> night cycle
     const col = a => tmp.setRGB(a[0] / 255, a[1] / 255, a[2] / 255, THREE.SRGBColorSpace);
@@ -633,7 +639,7 @@ export class Renderer3D {
     this.hemi.color.copy(col(sky.mid)).lerp(tmp.setRGB(1, 0.85, 0.7), 0.35); this.hemi.groundColor.setRGB(0.12, 0.09, 0.16); this.hemi.intensity = 0.62 - night * 0.22;
     this.scene.environmentIntensity = 0.75 - night * 0.3;
     const lampGlow = 0.25 + night * 1.0;
-    this.mats.facade.forEach(m => m.emissiveIntensity = 0.12 + night * 1.5);
+    this.mats.facadeAll.forEach(m => m.emissiveIntensity = 0.12 + night * 1.5);
     this.mats.pool.opacity = 0.12 + night * 0.5;
     this.mats.lamp.color.setRGB(1, 0.8, 0.5).multiplyScalar(1.2 + night * 3);
     for (const m of this.mats.trainSide) m.emissiveIntensity = 0.25 + night * 1.2;
@@ -642,7 +648,7 @@ export class Renderer3D {
     for (const sl of this.skyline) { sl.m1.color.copy(col(sky.hor)).lerp(tmp.setRGB(0.05, 0.03, 0.1), 0.62 + 0.15 * night).multiplyScalar(sl === this.skyline[1] ? 0.85 : 1); sl.m2.opacity = night * 0.8; }
 
     // the road winds and rolls: left/right curves and hills change slowly with distance
-    const { kx, ky } = curveAt(dist, turns);
+    const { kx, ky, yaw } = curveAt(dist, turns);
     BEND_U.value.set(kx, ky);
     // camera: chase cam behind and above the runner, leaning into lane changes
     const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.5 : 0, sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.4 : 0;
@@ -651,7 +657,8 @@ export class Renderer3D {
     if (this.baseFov) { this.cam.fov = this.baseFov + this.fovK; this.cam.updateProjectionMatrix(); }
     this.cam.position.set(camPosX, camPosY, 8.2);
     this.cam.lookAt(camX * 0.55, 1.35 + (camY - 2.4) * 0.35, -13);
-    this.cam.rotation.z = clamp((player.lane * 2.2 - player.x) * 0.012, -0.03, 0.03) - kx * 35;   // lean into the bend
+    this.cam.rotateY(-yaw);                                                              // swing the view into the corner
+    this.cam.rotation.z = clamp((player.lane * 2.2 - player.x) * 0.012, -0.03, 0.03) - kx * 24;   // lean into the bend
     this.cam.updateMatrixWorld();
     this.sky.position.copy(this.cam.position);
     for (const sl of this.skyline) { const px = this.cam.position.x * 0.92, pz = this.cam.position.z - sl.dist; sl.a.position.set(px, sl.hgt / 2 - 6, pz); sl.b.position.copy(sl.a.position); }
@@ -659,6 +666,8 @@ export class Renderer3D {
     // scrolling ground
     for (const [tex, len, bump] of this.scrollTex) { tex.offset.y = (dist / len) % 1; if (bump) bump.offset.y = tex.offset.y; }
 
+    this.routes = routes || [];
+    if (this.routes.length !== this.nRoutes) { this.nRoutes = this.routes.length; for (const sl of this.slots) sl.k = -999999; }   // a new district: rebuild the street ahead
     // street segments
     const kb = Math.floor(dist / SP) - 1;
     for (let i = 0; i < NSLOT; i++) {

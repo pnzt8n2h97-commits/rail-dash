@@ -106,7 +106,9 @@ const ITEM = { boost: 1, heart: 1, shield: 1, double: 1, slow: 1, jackpot: 1 }; 
 function addB(n) { bonus += dbl > 0 ? n * 2 : n; }
 let lives = 3, inv = 0, boost = 0, streak = 0, streakT = 0, bonus = 0, nextCP = 500;   // hearts, brief invulnerability, boost power-up, coin streak, bonus points, next checkpoint
 const comboMult = () => 1 + Math.min(4, (streak / 8) | 0);
-let juncN = 0, juncObj = null, turns = [];   // index of the next fork, the gate in play, and the turns taken so far
+let juncN = 0, juncObj = null, turns = [], routes = [], curTheme = 0;   // routes: where the scenery changes (each turn leads to a different district)
+const THEME_NAMES = ["DOWNTOWN", "NEON STRIP", "HARBOR"];
+function addTurn(n, d0, dir) { turns.push({ n, d0, dir }); curTheme = (curTheme + (dir < 0 ? 1 : 2)) % 3; routes.push({ d0, th: curTheme }); }   // index of the next fork, the gate in play, and the turns taken so far
 let srng = Math.random, nextSeed = null;     // the track is built from a seeded generator so two phones get the very same world
 let magnet = 0, jumpBuf = 0, bumpT = 0, toast = "", toastT = 0, nextMile = 1000;
 let best = 0, runs = 0;
@@ -226,7 +228,7 @@ function reset() {
   magnet = 0; jumpBuf = 0; bumpT = 0; toast = ""; toastT = 0; nextMile = 1000;
   camX = 0; camY = CAM_H;
   nextSpawnZ = 28;
-  juncN = 0; juncObj = null; turns = [];
+  juncN = 0; juncObj = null; turns = []; routes = []; curTheme = 0;
   shield = false; dbl = 0; slow = 0;
   lives = 3; inv = 0; boost = 0; streak = 0; streakT = 0; bonus = 0; nextCP = 500;
   srng = mulberry32(nextSeed != null ? nextSeed : (Math.random() * 4294967296) >>> 0); nextSeed = null;
@@ -386,12 +388,12 @@ function mpOnMsg(m) {
     else if (!m.dn && was) { toast = "FRIEND BACK UP"; toastT = 1.2; }
   } else if (m.k === "turn") {
     const n = m.n, dir = m.dir;
-    if (mp.gate[n] === undefined) { mp.gate[n] = dir; if (n < juncN && dir !== 0) turns.push({ n, d0: dist, dir }); }
+    if (mp.gate[n] === undefined) { mp.gate[n] = dir; if (n < juncN && dir !== 0) addTurn(n, dist, dir); }
     else if (!mp.host && mp.gate[n] !== dir) {            // both crossed at once: the host's call wins
       mp.gate[n] = dir;
       const t = turns.find(t => t.n === n);
       if (t) { if (dir === 0) turns.splice(turns.indexOf(t), 1); else t.dir = dir; }
-      else if (dir !== 0 && n < juncN) turns.push({ n, d0: dist, dir });
+      else if (dir !== 0 && n < juncN) addTurn(n, dist, dir);
     }
   } else if (m.k === "end") {
     if (mp.partner) { mp.partner.sc = m.sc; mp.partner.c = m.c; }
@@ -777,9 +779,11 @@ function update(dt) {
         else if (!mp.down) { mp.gate[n] = dir; mp.send({ k: "turn", n, dir }); }
         else dir = 0;
       }
-      if (dir !== 0) turns.push({ n, d0: dist, dir });
-      toast = (followed ? "FRIEND: " : "") + (dir < 0 ? "◀ LEFT" : dir > 0 ? "RIGHT ▶" : "▲ STRAIGHT"); toastT = 1.4;
-      beep(dir === 0 ? 520 : dir < 0 ? 420 : 620, 0.18, "triangle", 0.07, dir === 0 ? 780 : dir < 0 ? 300 : 900); vib(12);
+      if (dir !== 0) addTurn(n, dist, dir);
+      toast = (followed ? "FRIEND: " : "") + (dir < 0 ? "◀ LEFT" : dir > 0 ? "RIGHT ▶" : "▲ STRAIGHT") + (dir !== 0 ? " · " + THEME_NAMES[curTheme] : ""); toastT = 1.8;
+      if (dir === 0) beep(520, 0.18, "triangle", 0.07, 780);
+      else { beep(dir < 0 ? 240 : 300, 0.55, "sawtooth", 0.05, dir < 0 ? 90 : 110); flash = 0.25; shake = 0.35; }   // a tyre-squeal swoosh into the corner
+      vib(12);
       juncN++; juncObj = null;
     }
     turns = turns.filter(t => dist - t.d0 < 330);
@@ -1461,7 +1465,7 @@ function drawHUD() {
     ctx.globalAlpha = Math.min(1, toastT * 2);
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#ffd23f";
     ctx.shadowColor = "rgba(255,159,28,.8)"; ctx.shadowBlur = 18;
-    ctx.font = "900 " + Math.round(Math.min(W, 500) * 0.12) + "px system-ui,sans-serif";
+    ctx.font = "900 " + Math.round(Math.min(W, 500) * 0.12 * Math.min(1, 11 / toast.length)) + "px system-ui,sans-serif";
     ctx.fillText(toast, W / 2, H * 0.22 - (1.6 - toastT) * 20);
     ctx.shadowBlur = 0; ctx.globalAlpha = 1;
   }

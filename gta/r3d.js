@@ -551,27 +551,48 @@ export class Renderer3D {
 
   buildPlayer(alt) {
     const S = THREE.MeshStandardMaterial, add = (p, m) => { m.castShadow = true; p.add(m); return m; };
-    const jacket = patch(new S({ color: alt ? 0xb8302e : 0xe9e6df, roughness: 0.8 })), pants = patch(new S({ color: 0x3a5a8c, roughness: 0.85 })),
-      skin = patch(new S({ color: 0xa8714a, roughness: 0.6 })), shoe = patch(new S({ color: 0xf1f1f1, roughness: 0.5 })),
-      cap = patch(new S({ color: 0x1a1c20, roughness: 0.6, emissive: 0x00e5ff, emissiveIntensity: 0.0 })), neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(0, 0.9, 1).multiplyScalar(2.5), toneMapped: false }),
-      bag = patch(new S({ color: 0x2a2f38, roughness: 0.7 }));
+    const cv = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); f(x, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+    const tankC = alt ? "#b8302e" : "#ecebe6", bandC = alt ? 0x2b5fb8 : 0xb3221f;
+    const skinTone = alt ? 0xd9a77c : 0x9a6644;
+    const tattoo = cv(64, 128, (x, w, h) => {
+      x.fillStyle = "#" + skinTone.toString(16).padStart(6, "0"); x.fillRect(0, 0, w, h); x.fillStyle = "#1d2230";
+      for (let k = 0; k < 9; k++) { x.beginPath(); x.moveTo(0, k * 15 + 4); x.bezierCurveTo(w * 0.3, k * 15 - 8, w * 0.7, k * 15 + 18, w, k * 15 + 2); x.lineTo(w, k * 15 + 8); x.bezierCurveTo(w * 0.7, k * 15 + 24, w * 0.3, k * 15 - 2, 0, k * 15 + 10); x.fill(); }
+      for (let k = 0; k < 14; k++) { x.beginPath(); x.arc((k * 37) % w, (k * 53) % h, 3 + (k % 3), 0, 7); x.fill(); }
+    });
+    const tankTex = cv(128, 128, (x, w, h) => {
+      x.fillStyle = tankC; x.fillRect(0, 0, w, h); x.strokeStyle = "rgba(0,0,0,.07)"; x.lineWidth = 2;
+      for (let y = 0; y < h; y += 6) { x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); }
+      x.fillStyle = alt ? "#f1d34a" : "#1b1b1f"; x.font = "900 60px Impact, sans-serif"; x.textAlign = "center"; x.fillText("\u2605", w / 2, 78);
+      x.font = "900 17px Impact, sans-serif"; x.fillText("STREET", w / 2, 104);
+    });
+    const tank = patch(new S({ map: tankTex, roughness: 0.9 })), pants = patch(new S({ color: alt ? 0x3a3f46 : 0x35527f, roughness: 0.92 })),
+      skin = patch(new S({ color: skinTone, roughness: 0.6 })), ink = patch(new S({ map: tattoo, roughness: 0.6 })),
+      shoe = patch(new S({ color: 0xf4f4f2, roughness: 0.55 })), sole = patch(new S({ color: alt ? 0xe0b030 : 0xc23a2d, roughness: 0.7 })),
+      band = patch(new S({ color: bandC, roughness: 0.85 })), shade = patch(new S({ color: 0x0b0b0d, roughness: 0.2, metalness: 0.4 })),
+      belt = patch(new S({ color: 0x15161a, roughness: 0.6 })), gold = patch(new S({ color: 0xe6b422, roughness: 0.25, metalness: 0.9 }));
     const P = this.player = new THREE.Group();
     this.pBody = new THREE.Group(); P.add(this.pBody);                       // whole figure (tilted for slide / fall)
-    const torso = add(this.pBody, new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.5, 6, 14), jacket)); torso.position.y = 1.32; torso.scale.set(1, 1, 0.8);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.05, 0.43), neon); stripe.position.set(0, 1.18, 0); this.pBody.add(stripe);
-    const head = add(this.pBody, new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), skin)); head.position.y = 1.86;
-    const capm = add(this.pBody, new THREE.Mesh(new THREE.SphereGeometry(0.215, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), cap)); capm.position.set(0, 1.9, 0.01);
-    const brim = add(this.pBody, new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.2), cap)); brim.position.set(0, 1.9, -0.2);
-    const pack = add(this.pBody, new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.2), bag)); pack.position.set(0, 1.35, 0.27);
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.2), neon); strap.position.set(0, 1.5, 0.27); this.pBody.add(strap);
+    const torso = add(this.pBody, new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.3, 6, 14), tank)); torso.position.y = 1.4; torso.scale.set(1.28, 1, 0.74); torso.rotation.y = Math.PI;
+    const hips = add(this.pBody, new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.08, 4, 12), pants)); hips.position.y = 1.02; hips.scale.set(1.2, 1, 0.8);
+    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.3), belt); bl.position.y = 1.12; this.pBody.add(bl);
+    const neck = add(this.pBody, new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 8), skin)); neck.position.y = 1.78;
+    const head = add(this.pBody, new THREE.Mesh(new THREE.SphereGeometry(0.125, 18, 14), skin)); head.position.y = 1.9; head.scale.set(0.95, 1.1, 1);
+    const bandm = add(this.pBody, new THREE.Mesh(new THREE.SphereGeometry(0.133, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), band)); bandm.position.set(0, 1.93, 0.005); bandm.scale.set(0.97, 1.1, 1.02);
+    for (const sx of [-0.05, 0.05]) { const tl = add(this.pBody, new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.02), band)); tl.position.set(sx, 1.86, 0.14); tl.rotation.set(0.25, 0, sx * 5); }
+    const gl = add(this.pBody, new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.045, 0.05), shade)); gl.position.set(0, 1.9, -0.12);
+    for (const sx of [-0.125, 0.125]) { const tp = add(this.pBody, new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.02, 0.2), shade)); tp.position.set(sx, 1.9, -0.02); }
+    const chain = add(this.pBody, new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.012, 6, 18), gold)); chain.position.set(0, 1.72, -0.02); chain.rotation.x = 1.25;
     const limb = (mat, r, len, x, y) => { const piv = new THREE.Group(); piv.position.set(x, y, 0); const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat); m.position.y = -(len / 2 + r * 0.6); m.castShadow = true; piv.add(m); this.pBody.add(piv); return piv; };
-    this.pArmL = limb(jacket, 0.085, 0.42, -0.36, 1.56); this.pArmR = limb(jacket, 0.085, 0.42, 0.36, 1.56);
-    this.pLegL = limb(pants, 0.115, 0.55, -0.14, 0.96); this.pLegR = limb(pants, 0.115, 0.55, 0.14, 0.96);
-    for (const lg of [this.pLegL, this.pLegR]) { const f = add(lg, new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.34), shoe)); f.position.set(0, -0.78, -0.06); }
+    this.pArmL = limb(ink, 0.075, 0.46, -0.36, 1.62); this.pArmR = limb(ink, 0.075, 0.46, 0.36, 1.62);
+    this.pLegL = limb(pants, 0.135, 0.56, -0.15, 1.04); this.pLegR = limb(pants, 0.135, 0.56, 0.15, 1.04);
+    for (const lg of [this.pLegL, this.pLegR]) {
+      const f = add(lg, new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.13, 0.4), shoe)); f.position.set(0, -0.84, -0.07);
+      const sl = add(lg, new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.04, 0.41), sole)); sl.position.set(0, -0.9, -0.07);
+    }
     const blob = new THREE.Mesh(this.glowPlane, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.0 })); P.add(blob);
     if (alt) {   // a bobbing neon diamond over the friend's head, so you can spot them
       const dm = new THREE.Mesh(new THREE.OctahedronGeometry(0.13), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.9, 1).multiplyScalar(3), toneMapped: false }));
-      dm.position.y = 2.45; dm.scale.y = 1.5; P.add(dm); P.userData.dm = dm;
+      dm.position.y = 2.5; dm.scale.y = 1.5; P.add(dm); P.userData.dm = dm;
     }
     this.scene.add(P);
   }
@@ -824,7 +845,7 @@ export class Renderer3D {
     R = R || this.me;
     const ph = p.runPhase, air = !p.grounded, sl = p.sliding > 0;
     R.P.position.set(p.x, p.y, -(p.z || 0));
-    if (R.P.userData.dm) R.P.userData.dm.position.y = 2.45 + Math.sin(time * 4) * 0.08;
+    if (R.P.userData.dm) R.P.userData.dm.position.y = 2.5 + Math.sin(time * 4) * 0.08;
     R.P.rotation.z = clamp((p.lane * 2.2 - p.x) * 0.22, -0.4, 0.4);
     const b = R.body;
     if (state === "over") { b.rotation.x += (-1.35 - b.rotation.x) * 0.15; b.position.y += (-0.12 - b.position.y) * 0.15; }

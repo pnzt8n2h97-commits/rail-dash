@@ -7,6 +7,8 @@
 <meta name="theme-color" content="#1b1033">
 <title>Rail Dash 3D</title>
 <script>if(!(window.HTMLScriptElement&&HTMLScriptElement.supports&&HTMLScriptElement.supports("importmap")))location.replace("../");</script>
+<script src="lib/qrcode.js"></script>
+<script src="net.js"></script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
 <style>
   html,body{margin:0;height:100%;background:#1b1033;overflow:hidden;touch-action:none;
@@ -34,6 +36,13 @@
     background:rgba(20,10,45,.55);color:#fff;box-shadow:none;z-index:5;display:none;line-height:44px}
   #fsBtn{position:fixed;right:64px;bottom:12px;margin:0;padding:0;width:44px;height:44px;font-size:20px;border-radius:50%;
     background:rgba(20,10,45,.55);color:#fff;box-shadow:none;z-index:5;display:none;line-height:44px}
+  #coop{z-index:7}
+  #coop input{font:900 40px system-ui,sans-serif;letter-spacing:10px;text-transform:uppercase;text-align:center;width:6em;padding:10px 0 10px 10px;border-radius:16px;border:3px solid #3ddcff;background:rgba(10,4,28,.7);color:#fff;-webkit-user-select:text;user-select:text;outline:none}
+  #coop .col{display:flex;flex-direction:column;align-items:center;gap:10px}
+  #coop button.alt,#coopBtn,#leaveBtn{background:linear-gradient(180deg,#8aeaff,#3ddcff);box-shadow:0 6px 0 #1b90ad,0 12px 28px rgba(61,220,255,.3)}
+  #coop button.ghost{background:none;box-shadow:none;color:#fff;opacity:.7;font-size:16px;padding:8px 20px}
+  #coQr img{width:min(46vw,220px);height:auto;image-rendering:pixelated;border-radius:12px;background:#fff;padding:8px}
+  #coCode{font:900 clamp(44px,14vw,80px) system-ui,sans-serif;letter-spacing:12px;padding-left:12px;color:#3ddcff;text-shadow:0 4px 22px rgba(61,220,255,.6)}
 </style>
 </head>
 <body>
@@ -54,6 +63,7 @@
   <span style="color:#ffd23f">● Coins</span> · 🧲 magnet pulls them in</p>
   <div class="stat" id="bestStart"></div>
   <button id="playBtn">PLAY</button>
+  <button id="coopBtn" style="font-size:17px;padding:10px 26px;margin-top:2px">👥 CO-OP · 2 PHONES</button>
 </div>
 
 <div id="pause" class="overlay hidden" style="z-index:6">
@@ -68,6 +78,30 @@
   <div class="stat" id="finalCoins"></div>
   <div class="stat" id="finalBest"></div>
   <button id="againBtn">RUN AGAIN</button>
+  <button id="leaveBtn" style="display:none;font-size:16px;padding:8px 22px;margin-top:2px">Leave co-op</button>
+</div>
+
+<div id="coop" class="overlay hidden">
+  <h1 style="font-size:clamp(30px,9vw,52px)">CO-OP</h1>
+  <div class="col" id="coMenu">
+    <p>Two phones, one train line. Same track, same forks &mdash; whoever reaches a fork first picks the way. If you go down, your friend revives you by grabbing 10 coins. The run ends when you are both down.</p>
+    <button class="alt" id="coHostBtn">HOST A GAME</button>
+    <button class="alt" id="coJoinBtn">JOIN A GAME</button>
+    <button class="ghost" id="coBack1">Back</button>
+  </div>
+  <div class="col" id="coHost" style="display:none">
+    <p>Friend: scan this, or open the game and enter the code</p>
+    <div id="coQr"></div>
+    <div id="coCode">&middot;&middot;&middot;&middot;</div>
+    <button class="ghost" id="coBack2">Cancel</button>
+  </div>
+  <div class="col" id="coJoin" style="display:none">
+    <p>Enter your friend's 4-letter code</p>
+    <input id="coJoinIn" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" inputmode="text" placeholder="ABCD">
+    <button class="alt" id="coGo">JOIN</button>
+    <button class="ghost" id="coBack3">Back</button>
+  </div>
+  <div class="stat" id="coStatus" style="min-height:1.4em;font-size:17px;opacity:.9"></div>
 </div>
 
 <script type="module">
@@ -92,7 +126,8 @@ resize();
 
 /* ---------- Config ---------- */
 const LANES = [-1, 0, 1];
-const JUNC = true;            // forks in the road (turned on by the 3D build only)
+const JUNC = true;
+const MP = true;              // two-phone co-op (turned on by the 3D build only)            // forks in the road (turned on by the 3D build only)
 const DRAW_DIST = 70;          // how far ahead we render (world units)
 const CAM_H = 2.4;             // base camera height
 const FOCAL = 1.0;             // projection factor
@@ -110,7 +145,8 @@ const RAMP_LEN = 5;            // ramp in front of some trains: just run up it o
 let state = "menu"; // menu | play | over
 let speed, dist, score, coins, time;
 let player, objs, nextSpawnZ, shake, particles, flash;
-let juncAt = 300, juncObj = null, turns = [];   // next fork (in metres run), the gate in play, and the turns taken so far
+let juncN = 0, juncObj = null, turns = [];   // index of the next fork, the gate in play, and the turns taken so far
+let srng = Math.random, nextSeed = null;     // the track is built from a seeded generator so two phones get the very same world
 let magnet = 0, jumpBuf = 0, bumpT = 0, toast = "", toastT = 0, nextMile = 1000;
 let best = 0, runs = 0;
 let camX = 0, camY = CAM_H, fogRGB = [255, 195, 113], nightAmt = 0;
@@ -229,7 +265,17 @@ function reset() {
   magnet = 0; jumpBuf = 0; bumpT = 0; toast = ""; toastT = 0; nextMile = 1000;
   camX = 0; camY = CAM_H;
   nextSpawnZ = 28;
-  juncAt = 300; juncObj = null; turns = [];
+  juncN = 0; juncObj = null; turns = [];
+  srng = mulberry32(nextSeed != null ? nextSeed : (Math.random() * 4294967296) >>> 0); nextSeed = null;
+}
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const hsh = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const juncPos = n => 300 + n * 580 + (hsh(n) - 0.5) * 240;     // where fork n sits along the line, in metres run
+function inJuncZone(a) {                                         // keep the approach and exit of every fork clear of obstacles
+  if (!JUNC) return null;
+  const n0 = Math.round((a - 300) / 580);
+  for (let n = Math.max(0, n0 - 1); n <= n0 + 1; n++) { const g = juncPos(n); if (a > g - 30 && a < g + 14) return g; }
+  return null;
 }
 
 /* ---------- Projection ----------
@@ -264,69 +310,160 @@ const GLOW_C = COIN_PAL.map(c => makeGlow(c.rgb[0], c.rgb[1], c.rgb[2]));
 let rowMode = 0, rowCol = 0;
 function cc(i) { return rowMode === 0 ? 0 : rowMode === 1 ? i % COIN_PAL.length : rowCol; }
 
+function srnd(a, b) { return a + srng() * (b - a); }
+function spick(a) { return a[(srng() * a.length) | 0]; }
+
 function spawnRow() {
   const z = nextSpawnZ;
-  if (juncObj && !juncObj.done && z > juncObj.z - 30 && z < juncObj.z + 14) { nextSpawnZ = juncObj.z + 14; return; }   // keep the fork clear
-  { const m = Math.random(); rowMode = m < 0.3 ? 0 : m < 0.65 ? 1 : 2; rowCol = 1 + ((Math.random() * (COIN_PAL.length - 1)) | 0); }
-  const difficulty = Math.min(1, dist / 3200);
-  const roll = Math.random();
+  const jz = inJuncZone(dist + z); if (jz !== null) { nextSpawnZ = jz + 14 - dist; return; }   // keep the fork clear
+  { const m = srng(); rowMode = m < 0.3 ? 0 : m < 0.65 ? 1 : 2; rowCol = 1 + ((srng() * (COIN_PAL.length - 1)) | 0); }
+  const difficulty = Math.min(1, (dist + z) / 3200);
+  const roll = srng();
 
   if (roll < 0.34) {
     // coin line in a lane
-    const lane = pick(LANES);
-    const n = 5 + ((Math.random() * 5) | 0);
+    const lane = spick(LANES);
+    const n = 5 + ((srng() * 5) | 0);
     for (let i = 0; i < n; i++) objs.push({ t: "coin", lane, z: z + i * 2.2, y: 0.9, taken: false, c: cc(i) });
-    if (Math.random() < 0.14) objs.push({ t: "magnet", lane: pick(LANES), z: z + n * 2.2 + 2, y: 1.0, taken: false });
+    if (srng() < 0.14) objs.push({ t: "magnet", lane: spick(LANES), z: z + n * 2.2 + 2, y: 1.0, taken: false });
     nextSpawnZ += n * 2.2 + 8;
   } else if (roll < 0.58) {
     // jump barrier(s)
-    const free = pick(LANES);
-    for (const l of LANES) if (l !== free || Math.random() < 0.12) objs.push({ t: "low", lane: l, z, len: 1 });
+    const free = spick(LANES);
+    for (const l of LANES) if (l !== free || srng() < 0.12) objs.push({ t: "low", lane: l, z, len: 1 });
     objs.push({ t: "coin", lane: free, z: z, y: 2.6, taken: false, c: cc(0) });
-    nextSpawnZ += rnd(19, 27);
+    nextSpawnZ += srnd(19, 27);
   } else if (roll < 0.74) {
     // slide bar
-    const l = pick(LANES);
+    const l = spick(LANES);
     objs.push({ t: "high", lane: l, z, len: 1 });
-    if (Math.random() < 0.3 + difficulty * 0.3) {
-      const l2 = pick(LANES.filter(x => x !== l));
+    if (srng() < 0.3 + difficulty * 0.3) {
+      const l2 = spick(LANES.filter(x => x !== l));
       objs.push({ t: "high", lane: l2, z, len: 1 });
     }
-    nextSpawnZ += rnd(19, 27);
+    nextSpawnZ += srnd(19, 27);
   } else {
     // trains
-    const len = 10 + ((Math.random() * 14) | 0);
-    const blocked = new Set([pick(LANES)]);
-    if (Math.random() < 0.22 + difficulty * 0.3) blocked.add(pick(LANES));
-    if (blocked.size === 3) blocked.delete(pick(LANES));
-    const hue = pick([8, 200, 140, 280, 40]);
+    const len = 10 + ((srng() * 14) | 0);
+    const blocked = new Set([spick(LANES)]);
+    if (srng() < 0.22 + difficulty * 0.3) blocked.add(spick(LANES));
+    if (blocked.size === 3) blocked.delete(spick(LANES));
+    const hue = spick([8, 200, 140, 280, 40]);
     for (const l of blocked) {
-      const tr = { t: "train", lane: l, z, len, hue, ramp: Math.random() < 0.7 };
+      const tr = { t: "train", lane: l, z, len, hue, ramp: srng() < 0.7 };
       objs.push(tr);
       // coins on the roof
-      if (Math.random() < 0.55) {
+      if (srng() < 0.55) {
         for (let i = 0; i < Math.min(6, len / 2.2); i++)
           objs.push({ t: "coin", lane: l, z: z + 1.5 + i * 2.2, y: ROOF + 1.0, taken: false, c: cc(i) });
       }
     }
     const open = LANES.filter(l => !blocked.has(l));
-    if (Math.random() < 0.6) {
-      const l = pick(open);
+    if (srng() < 0.6) {
+      const l = spick(open);
       for (let i = 0; i < 6; i++) objs.push({ t: "coin", lane: l, z: z + i * 2.2, y: 0.9, taken: false, c: cc(i) });
     }
-    nextSpawnZ += len + rnd(17, 25);
+    nextSpawnZ += len + srnd(17, 25);
   }
+}
+
+/* ---------- Co-op (3D build only): two phones, one train line ----------
+   Both phones build the same world from the same seed and run it side by side; each sends its runner ~20x a second.
+   A downed runner is revived when the friend collects 10 coins; the run ends when both are down. */
+let mp = null;   // { send, host, partner, down, inv, cd, gate, sendT, reviveAt, pReviveAt, ended, gone }
+function mpNew(host, send) { return { host, send, partner: null, gone: false, down: false, inv: 0, cd: 0, gate: {}, sendT: 0, reviveAt: 0, pReviveAt: 0, ended: false, vx: 0, vy: 0 }; }
+function startMP(seed) {
+  mp.cd = 3.0; nextSeed = seed; document.getElementById("againBtn").textContent = "RUN AGAIN";
+  start();
+  mp.gate = {}; mp.down = false; mp.inv = 0; mp.partner = null; mp.sendT = 0.05; mp.ended = false; mp.reviveAt = 0; mp.pReviveAt = 0;
+  document.getElementById("coop").classList.add("hidden");
+}
+function mpHostStart() { const seed = (Math.random() * 4294967296) >>> 0; mp.send({ k: "start", seed }); startMP(seed); }
+function mpAgain() {
+  if (mp.gone) return;
+  if (mp.host) mpHostStart();
+  else { mp.send({ k: "again" }); document.getElementById("againBtn").textContent = "WAITING FOR HOST…"; }
+}
+function mpState() {
+  return { k: "s", d: +dist.toFixed(1), l: player.lane, x: +player.x.toFixed(2), y: +player.y.toFixed(2), sl: player.sliding > 0 ? 1 : 0, g: player.grounded ? 1 : 0,
+    rp: +player.runPhase.toFixed(2), dn: mp.down ? 1 : 0, c: coins, sc: score, sp: +speed.toFixed(1) };
+}
+function mpTick(dt) {
+  mp.sendT += dt;
+  if (mp.sendT >= 0.05) { mp.sendT = 0; mp.send(mpState()); }
+  if (mp.down && mp.partner && !mp.partner.dn && mp.partner.c >= mp.reviveAt) {
+    mp.down = false; mp.inv = 2.2; toast = "REVIVED!"; toastT = 1.4; flash = 0.4;
+    beep(520, 0.25, "triangle", 0.08, 1040); vib(30); mp.sendT = 1;
+  }
+}
+function mpDown() {
+  mp.down = true; mp.reviveAt = (mp.partner ? mp.partner.c | 0 : 0) + 10; player.sliding = 0;
+  burst(player.x, player.y + 1, 0, 24, "#ff5d8f"); shake = 0.8; flash = 0.8; beep(160, 0.4, "sawtooth", 0.1, 40); vib(100);
+  mp.send(mpState());
+  if (mp.gone || !mp.partner || mp.partner.dn) mpEnd(true);
+  else { toast = "DOWN!"; toastT = 1.6; }
+}
+function mpEnd(announce) {
+  if (!mp || mp.ended || state !== "play") return;
+  mp.ended = true;
+  if (announce) mp.send({ k: "end", sc: score, c: coins });
+  crash();
+}
+function mpOnMsg(m) {
+  if (!mp || !m) return;
+  if (m.k === "s") {
+    m.rt = performance.now();
+    const was = mp.partner && mp.partner.dn;
+    mp.partner = m;
+    if (m.dn && !was) { mp.pReviveAt = coins + 10; if (mp.down) mpEnd(true); else { toast = "FRIEND DOWN!"; toastT = 1.6; } }
+    else if (!m.dn && was) { toast = "FRIEND BACK UP"; toastT = 1.2; }
+  } else if (m.k === "turn") {
+    const n = m.n, dir = m.dir;
+    if (mp.gate[n] === undefined) { mp.gate[n] = dir; if (n < juncN && dir !== 0) turns.push({ n, d0: dist, dir }); }
+    else if (!mp.host && mp.gate[n] !== dir) {            // both crossed at once: the host's call wins
+      mp.gate[n] = dir;
+      const t = turns.find(t => t.n === n);
+      if (t) { if (dir === 0) turns.splice(turns.indexOf(t), 1); else t.dir = dir; }
+      else if (dir !== 0 && n < juncN) turns.push({ n, d0: dist, dir });
+    }
+  } else if (m.k === "end") {
+    if (mp.partner) { mp.partner.sc = m.sc; mp.partner.c = m.c; }
+    if (state === "play" && !mp.ended) { mp.ended = true; crash(); }
+  }
+}
+// the friend as the 3D renderer wants to see it (position extrapolated from their last update)
+function mpView() {
+  const p = mp && mp.partner; if (!p || mp.gone) return null;
+  const e = Math.min(0.6, (performance.now() - p.rt) / 1000);
+  mp.vx += (p.x - mp.vx) * 0.35; mp.vy += (p.y - mp.vy) * 0.5;
+  return { x: mp.vx, y: mp.vy, z: p.d + p.sp * e - dist, lane: p.l, runPhase: p.rp + p.sp * 0.55 * e, grounded: !!p.g, sliding: p.sl ? 1 : 0, down: !!p.dn };
+}
+function drawMPHud() {
+  const fs = Math.round(Math.min(W, 500) * 0.04), cx = W / 2, p = mp.partner;
+  const y0 = 12 + Math.round(Math.min(W, 500) * 0.075) + 14 + 40;
+  ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.lineJoin = "round";
+  const say = (t, y, col, f) => { ctx.font = "800 " + (f || fs) + "px system-ui,sans-serif"; ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.strokeText(t, cx, y); ctx.fillStyle = col; ctx.fillText(t, cx, y); };
+  if (mp.gone) say("FRIEND LEFT", y0, "#ff8fb0");
+  else if (p) {
+    const gap = Math.round(p.d + p.sp * Math.min(0.6, (performance.now() - p.rt) / 1000) - dist);
+    say("FRIEND  " + (p.sc | 0) + "   " + (Math.abs(gap) < 3 ? "● beside you" : gap > 0 ? "▲ " + gap + " m" : "▼ " + -gap + " m"), y0, p.dn ? "#ff8fb0" : "#3ddcff");
+  }
+  const bar = (n) => "●".repeat(n) + "○".repeat(10 - n);
+  if (mp.down && p && !p.dn) say("YOU'RE DOWN · friend needs 10 coins  " + bar(Math.max(0, Math.min(10, (p.c | 0) - (mp.reviveAt - 10)))), y0 + fs * 1.5, "#ffd23f", Math.round(fs * 0.85));
+  else if (p && p.dn && !mp.down) say("FRIEND DOWN · grab 10 coins  " + bar(Math.max(0, Math.min(10, coins - (mp.pReviveAt - 10)))), y0 + fs * 1.5, "#ffd23f", Math.round(fs * 0.85));
+  if (mp.cd > 0) say(String(mp.cd > 2 ? 3 : mp.cd > 1 ? 2 : 1), H * 0.3, "#fff", Math.round(Math.min(W, 500) * 0.3));
+  ctx.restore();
 }
 
 /* ---------- Input ---------- */
 let paused = false;
 function moveLane(d) {
-  if ((state !== "play" && !demo) || paused) return;
+  if ((state !== "play" && !demo) || paused || (MP && mp && mp.down)) return;
   const nl = Math.max(-1, Math.min(1, player.lane + d));
   if (nl !== player.lane) { player.prevLane = player.lane; player.lane = nl; }
 }
 function jump() {
-  if ((state !== "play" && !demo) || paused) return;
+  if ((state !== "play" && !demo) || paused || (MP && mp && mp.down)) return;
   if (player.grounded) {
     player.vy = JUMP_V; player.grounded = false; player.sliding = 0; jumpBuf = 0;
     burst(player.x, player.y + 0.2, 0, 6, "#ffffff");
@@ -335,7 +472,7 @@ function jump() {
   }
 }
 function slide() {
-  if ((state !== "play" && !demo) || paused) return;
+  if ((state !== "play" && !demo) || paused || (MP && mp && mp.down)) return;
   if (!player.grounded) { player.vy = Math.min(player.vy, -24); }
   player.sliding = SLIDE_TIME;
 }
@@ -653,20 +790,21 @@ function update(dt) {
   nextSpawnZ -= dz;
   while (nextSpawnZ < DRAW_DIST + 20) spawnRow();
   if (JUNC) {
-    if (!juncObj && juncAt - dist < 130) {
-      const gz = juncAt - dist;
-      objs = objs.filter(o => o.t === "coin" || o.t === "magnet" || o.z + (o.len || 1) < gz - 30 || o.z > gz + 14);   // clear the approach
-      objs = objs.filter(o => !((o.t === "coin" || o.t === "magnet") && o.z > gz - 30 && o.z < gz + 14));
-      juncObj = { t: "junc", lane: 0, z: gz, len: 1, done: false };
+    if (!juncObj && juncPos(juncN) - dist < 130) {
+      juncObj = { t: "junc", lane: 0, z: juncPos(juncN) - dist, len: 1, n: juncN };
       objs.push(juncObj);
-    } else if (juncObj && !juncObj.done && juncObj.z <= 0) {
-      // crossing the gate: the lane you are in picks the way
-      juncObj.done = true;
-      const dir = player.lane;
-      if (dir !== 0) turns.push({ d0: dist, dir });
-      toast = dir < 0 ? "◀ LEFT" : dir > 0 ? "RIGHT ▶" : "▲ STRAIGHT"; toastT = 1.4;
+    } else if (juncObj && juncObj.z <= 0) {
+      // crossing the gate: the lane you are in picks the way (in co-op, whoever reaches the fork first decides for both)
+      const n = juncObj.n; let dir = player.lane, followed = false;
+      if (MP && mp) {
+        if (mp.gate[n] !== undefined) { dir = mp.gate[n]; followed = dir !== player.lane; }
+        else if (!mp.down) { mp.gate[n] = dir; mp.send({ k: "turn", n, dir }); }
+        else dir = 0;
+      }
+      if (dir !== 0) turns.push({ n, d0: dist, dir });
+      toast = (followed ? "FRIEND: " : "") + (dir < 0 ? "◀ LEFT" : dir > 0 ? "RIGHT ▶" : "▲ STRAIGHT"); toastT = 1.4;
       beep(dir === 0 ? 520 : dir < 0 ? 420 : 620, 0.18, "triangle", 0.07, dir === 0 ? 780 : dir < 0 ? 300 : 900); vib(12);
-      juncAt = dist + rnd(450, 700); juncObj = null;
+      juncN++; juncObj = null;
     }
     turns = turns.filter(t => dist - t.d0 < 330);
   }
@@ -686,6 +824,7 @@ function update(dt) {
   // collisions with obstacles / coins
   const h = playerHeight();
   for (const o of objs) {
+    if (MP && mp && mp.down && (o.t === "coin" || o.t === "magnet")) continue;
     if (o.t === "coin" && !o.taken) {
       if (Math.abs(o.z) < 1.1 && Math.abs(o.lane * LANE_W + (o.ox || 0) - px) < 1.1 &&
           player.y < o.y + 1.3 && player.y + h > o.y - 0.4) {
@@ -708,7 +847,11 @@ function update(dt) {
           player.y + h > 1.3 && player.y < 3.0) dead = true;
     }
   }
-  if (dead) return crash();
+  if (MP && mp) {
+    if (mp.inv > 0) mp.inv -= dt;
+    if (dead && !mp.down && mp.inv <= 0) mpDown();
+    mpTick(dt);
+  } else if (dead) return crash();
 
   // particles
   for (const p of particles) {
@@ -731,8 +874,8 @@ function crash() {
   if (newBest) { best = score; try { localStorage.setItem("raildash_best", best); } catch (e) {} }
   runs++; try { localStorage.setItem("raildash_runs", runs); } catch (e) {}
   setTimeout(() => {
-    document.getElementById("finalScore").textContent = "Score: " + score;
-    document.getElementById("finalCoins").textContent = "Coins: " + coins;
+    document.getElementById("finalScore").textContent = MP && mp ? "Team score: " + (score + (mp.partner ? mp.partner.sc | 0 : 0)) : "Score: " + score;
+    document.getElementById("finalCoins").textContent = MP && mp ? "Team coins: " + (coins + (mp.partner ? mp.partner.c | 0 : 0)) : "Coins: " + coins;
     document.getElementById("finalBest").textContent = (newBest ? "🏆 New best: " : "Best: ") + best;
     document.getElementById("over").classList.remove("hidden");
   }, 650);
@@ -749,20 +892,23 @@ function pill(x, y, w, h) {
   ctx.fillStyle = "rgba(20,10,45,.45)"; roundRect(x, y, w, h, h / 2); ctx.fill();
 }
 
-function drawHints() {
-  let shown = 0;
-  if (JUNC && juncObj && !juncObj.done && juncObj.z < 115) {
+function drawForkHint() {
+  if (JUNC && juncObj && juncObj.z < 115) {
     const fs = Math.round(Math.min(W, 500) * 0.045), a = Math.min(1, (115 - juncObj.z) / 25);
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.font = "900 " + fs + "px system-ui,sans-serif";
     ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,.7)";
-    const y = H * 0.2, txt = "FORK AHEAD · pick a lane";
+    const y = H * 0.2, txt = MP && mp ? "FORK · first one through picks the way" : "FORK AHEAD · pick a lane";
     ctx.strokeText(txt, W / 2, y); ctx.fillStyle = "#fff"; ctx.fillText(txt, W / 2, y);
     ctx.font = "800 " + Math.round(fs * 0.85) + "px system-ui,sans-serif";
     const cols = ["#ff4fa3", "#ffd23f", "#3ddcff"], lab = ["◀ LEFT", "▲ STRAIGHT", "RIGHT ▶"];
     for (let i = 0; i < 3; i++) { const x = W / 2 + (i - 1) * Math.min(W * 0.3, 150); ctx.strokeText(lab[i], x, y + fs * 1.5); ctx.fillStyle = cols[i]; ctx.fillText(lab[i], x, y + fs * 1.5); }
     ctx.restore();
   }
+}
+
+function drawHints() {
+  let shown = 0;
   for (const o of objs) {
     if (o.z < 3 || o.z > 28) continue;
     let label = null, col = "#fff";
@@ -806,6 +952,7 @@ function drawHUD() {
     ctx.fillStyle = "#ff5d8f"; roundRect(16, by, Math.max(8, 110 * Math.min(1, magnet / 7)), 8, 4); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.fillText("MAGNET", 134, by - 3);
   }
+  if (MP && mp) drawMPHud();
   if (toastT > 0) {
     ctx.globalAlpha = Math.min(1, toastT * 2);
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#ffd23f";
@@ -827,8 +974,9 @@ function skyState() {
 
 function render() {
   const sky = skyState();
-  r3d.draw({ objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, demo, magnet, paused, sky, turns });
+  r3d.draw({ objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, demo, magnet, paused, sky, turns, partner: mpView(), down: !!(mp && mp.down), inv: mp ? mp.inv : 0 });
   ctx.clearRect(0, 0, W, H);                    // the 2D canvas now only carries the HUD and the coaching hints
+  if (state === "play") drawForkHint();
   if (state === "play" && runs < 3) drawHints();
   if (state !== "menu") drawHUD();
 }
@@ -836,9 +984,10 @@ function render() {
 /* ---------- Loop ---------- */
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.033, (now - last) / 1000); last = now;
+  const dt = Math.max(0, Math.min(0.033, (now - last) / 1000)); last = now;
   syncPauseBtn();
   if (paused) { /* frozen */ }
+  else if (MP && mp && state === "play" && mp.cd > 0) { mp.cd -= dt; if (mp.cd <= 0) { toast = "GO!"; toastT = 0.9; } }
   else if (state === "play" || (state === "menu" && demo)) {
     if (state === "menu") { botThink(dt); if (time > 50) { reset(); } }
     update(dt);
@@ -897,11 +1046,11 @@ window.addEventListener("keydown", e => { if (e.key.toLowerCase() === "f" && fsS
 const pauseBtn = document.getElementById("pauseBtn"), pauseEl = document.getElementById("pause");
 let pbShown = false;
 function syncPauseBtn() {
-  const want = state === "play";
+  const want = state === "play" && !(MP && mp);
   if (want !== pbShown) { pbShown = want; pauseBtn.style.display = want ? "block" : "none"; }
 }
 function setPaused(v) {
-  if (v === paused || (v && state !== "play")) return;
+  if (v === paused || (v && state !== "play") || (v && MP && mp)) return;
   paused = v;
   pauseEl.classList.toggle("hidden", !v);
   try { if (actx) { if (v) actx.suspend(); else actx.resume(); } } catch (e) {}
@@ -912,11 +1061,64 @@ document.getElementById("resumeBtn").addEventListener("click", e => { setPaused(
 document.addEventListener("visibilitychange", () => { if (document.hidden) setPaused(true); });
 window.addEventListener("blur", () => setPaused(true));
 document.getElementById("playBtn").addEventListener("click", start);
-document.getElementById("againBtn").addEventListener("click", start);
+document.getElementById("againBtn").addEventListener("click", () => { if (MP && mp) mpAgain(); else start(); });
 document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
 
+/* ---------- Co-op UI + pairing ---------- */
+{
+  const $ = id => document.getElementById(id);
+  const coopEl = $("coop"), panels = { menu: $("coMenu"), host: $("coHost"), join: $("coJoin") }, st = $("coStatus"), inp = $("coJoinIn");
+  let netH = null;
+  const show = k => { for (const n in panels) panels[n].style.display = n === k ? "flex" : "none"; };
+  const stopNet = () => { try { netH && netH.stop(); } catch (e) {} netH = null; };
+  const goMenu = () => { stopNet(); mp = null; st.textContent = ""; show("menu"); };
+  const handlers = host => ({
+    onOpen(link) {
+      mp = mpNew(host, m => link.send(m)); $("leaveBtn").style.display = "inline-block";
+      st.textContent = host ? "Friend connected! Starting…" : "Connected! Waiting for the host…";
+      if (host) setTimeout(() => { if (mp && !mp.gone && state !== "play") mpHostStart(); }, 900);
+    },
+    onMsg(m) {
+      if (m.k === "start") { if (!host && mp) startMP(m.seed); }
+      else if (m.k === "again") { if (host && mp && state !== "play") mpHostStart(); }
+      else mpOnMsg(m);
+    },
+    onClose() { if (!mp) return; mp.gone = true; if (state === "play") { if (mp.down) mpEnd(false); else { toast = "FRIEND LEFT"; toastT = 2; } } else st.textContent = "Your friend left."; },
+    onError(e) { st.textContent = (e && e.message) || "Connection failed — check the code and your signal."; }
+  });
+  const hostGame = () => {
+    show("host"); st.textContent = "Setting up…"; $("coCode").textContent = "····"; $("coQr").innerHTML = "";
+    stopNet();
+    const h = handlers(true);
+    h.onCode = code => {
+      $("coCode").textContent = code; st.textContent = "Waiting for your friend…";
+      try { const q = qrcode(0, "M"); q.addData(location.origin + location.pathname + "?join=" + code + (/[?&]netlocal/.test(location.search) ? "&netlocal" : "")); q.make(); $("coQr").innerHTML = '<img alt="QR code" src="' + q.createDataURL(6, 2) + '">'; } catch (e) {}
+    };
+    netH = RDNet.host(h);
+  };
+  const joinGame = code => {
+    code = String(code || "").toUpperCase().replace(/[^A-Z]/g, "");
+    if (code.length !== 4) { st.textContent = "The code has 4 letters."; return; }
+    st.textContent = "Connecting…"; stopNet(); netH = RDNet.join(code, handlers(false));
+  };
+  $("coopBtn").addEventListener("click", () => { goMenu(); coopEl.classList.remove("hidden"); });
+  $("coHostBtn").addEventListener("click", hostGame);
+  $("coJoinBtn").addEventListener("click", () => { show("join"); st.textContent = ""; setTimeout(() => inp.focus(), 50); });
+  $("coGo").addEventListener("click", () => joinGame(inp.value));
+  for (const id of ["coBack1", "coBack2", "coBack3"]) $(id).addEventListener("click", () => { if (id === "coBack1") { stopNet(); coopEl.classList.add("hidden"); } else goMenu(); });
+  inp.addEventListener("input", () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z]/g, ""); if (inp.value.length === 4) joinGame(inp.value); });
+  for (const ev of ["keydown", "keyup", "keypress", "touchstart", "touchend", "pointerdown", "pointerup", "mousedown"]) inp.addEventListener(ev, e => e.stopPropagation());
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") joinGame(inp.value); });
+  $("leaveBtn").addEventListener("click", () => {
+    try { mp && mp.send({ k: "end", sc: score, c: coins }); } catch (e) {}
+    stopNet(); mp = null; $("leaveBtn").style.display = "none"; $("againBtn").textContent = "RUN AGAIN";
+    $("over").classList.add("hidden"); $("start").classList.remove("hidden"); state = "menu"; demo = true; reset();
+  });
+  const jc = (location.search.match(/[?&]join=([A-Za-z]{4})/) || [])[1];
+  if (jc) { $("start").classList.add("hidden"); coopEl.classList.remove("hidden"); show("join"); inp.value = jc.toUpperCase(); joinGame(jc); }
+}
 reset();
-if (location.search.indexOf('debug') >= 0) window.__dbg = { set dist(v) { dist = v; }, get dist() { return dist; }, get objs() { return objs; }, get player() { return player; }, set speed(v) { speed = v; }, get state() { return state; }, get turns() { return turns; }, r3d };
+if (location.search.indexOf('debug') >= 0) window.__dbg = { set dist(v) { dist = v; }, get dist() { return dist; }, get objs() { return objs; }, get player() { return player; }, set speed(v) { speed = v; }, get mp() { return mp; }, get coins() { return coins; }, set coins(v) { coins = v; }, get state() { return state; }, get turns() { return turns; }, r3d };
 requestAnimationFrame(frame);
 
 // expose for tests

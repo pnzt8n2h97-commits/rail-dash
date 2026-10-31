@@ -329,7 +329,7 @@ export class Renderer3D {
     this.cam = new THREE.PerspectiveCamera(70, 1, 0.1, 320);
     this.mats = {}; this.live = new Map(); this.tmpV = new THREE.Vector3(); this.tmpC = new THREE.Color();
     this.buildMaterials(); this.buildSky(); this.buildEnvironment(); this.buildLights();
-    this.buildTrack(); this.buildStreet(); this.buildPlayer(); this.buildPools();
+    this.buildTrack(); this.buildStreet(); this.buildPlayer(); this.me = this.grabRunner(); this.buildPlayer(true); this.pal = this.grabRunner(); this.pal.P.visible = false; this.buildPools();
     bendTree(this.scene); bendTree(this.lowProto); bendTree(this.highProto); bendTree(this.magProto);
     this.buildPost();
     this.resize(innerWidth, innerHeight, window.devicePixelRatio || 1);
@@ -498,9 +498,11 @@ export class Renderer3D {
     }
   }
 
-  buildPlayer() {
+  grabRunner() { return { P: this.player, body: this.pBody, lL: this.pLegL, lR: this.pLegR, aL: this.pArmL, aR: this.pArmR }; }
+
+  buildPlayer(alt) {
     const S = THREE.MeshStandardMaterial, add = (p, m) => { m.castShadow = true; p.add(m); return m; };
-    const jacket = patch(new S({ color: 0xe7712a, roughness: 0.65 })), pants = patch(new S({ color: 0x27375f, roughness: 0.7 })),
+    const jacket = patch(new S({ color: alt ? 0x1f9fd8 : 0xe7712a, roughness: 0.65 })), pants = patch(new S({ color: 0x27375f, roughness: 0.7 })),
       skin = patch(new S({ color: 0xa8714a, roughness: 0.6 })), shoe = patch(new S({ color: 0xf1f1f1, roughness: 0.5 })),
       cap = patch(new S({ color: 0x1a1c20, roughness: 0.6, emissive: 0x00e5ff, emissiveIntensity: 0.0 })), neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(0, 0.9, 1).multiplyScalar(2.5), toneMapped: false }),
       bag = patch(new S({ color: 0x2a2f38, roughness: 0.7 }));
@@ -518,6 +520,10 @@ export class Renderer3D {
     this.pLegL = limb(pants, 0.115, 0.55, -0.14, 0.96); this.pLegR = limb(pants, 0.115, 0.55, 0.14, 0.96);
     for (const lg of [this.pLegL, this.pLegR]) { const f = add(lg, new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.34), shoe)); f.position.set(0, -0.78, -0.06); }
     const blob = new THREE.Mesh(this.glowPlane, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.0 })); P.add(blob);
+    if (alt) {   // a bobbing neon diamond over the friend's head, so you can spot them
+      const dm = new THREE.Mesh(new THREE.OctahedronGeometry(0.13), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.9, 1).multiplyScalar(3), toneMapped: false }));
+      dm.position.y = 2.45; dm.scale.y = 1.5; P.add(dm); P.userData.dm = dm;
+    }
     this.scene.add(P);
   }
 
@@ -602,7 +608,7 @@ export class Renderer3D {
   /* ---------- per-frame ---------- */
   draw(st) {
     const t0 = performance.now();
-    const { objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, sky, turns } = st;
+    const { objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, sky, turns, partner, down, inv } = st;
     const night = sky.night, tmp = this.tmpC;
     // sky + fog + lights follow the day -> dusk -> night cycle
     const col = a => tmp.setRGB(a[0] / 255, a[1] / 255, a[2] / 255, THREE.SRGBColorSpace);
@@ -649,7 +655,10 @@ export class Renderer3D {
     }
 
     this.drawObjects(objs, player, time, night);
-    this.drawPlayer(player, state, time);
+    this.drawPlayer(player, down ? "over" : state, time, this.me);
+    this.me.P.visible = !(inv > 0 && Math.floor(time * 12) % 2);                         // blink while briefly invulnerable after a revive
+    this.pal.P.visible = !!partner;
+    if (partner) this.drawPlayer(partner, partner.down ? "over" : "play", time, this.pal);
     this.drawParticles(particles);
 
     // light + shadow follow the player
@@ -762,24 +771,25 @@ export class Renderer3D {
     return g;
   }
 
-  drawPlayer(p, state, time) {
-    const P = this.player, ph = p.runPhase, air = !p.grounded, sl = p.sliding > 0;
-    P.position.set(p.x, p.y, 0);
-    let lean = clamp((p.lane * 2.2 - p.x) * 0.22, -0.4, 0.4);
-    P.rotation.z = lean;
-    const b = this.pBody;
+  drawPlayer(p, state, time, R) {
+    R = R || this.me;
+    const ph = p.runPhase, air = !p.grounded, sl = p.sliding > 0;
+    R.P.position.set(p.x, p.y, -(p.z || 0));
+    if (R.P.userData.dm) R.P.userData.dm.position.y = 2.45 + Math.sin(time * 4) * 0.08;
+    R.P.rotation.z = clamp((p.lane * 2.2 - p.x) * 0.22, -0.4, 0.4);
+    const b = R.body;
     if (state === "over") { b.rotation.x += (-1.35 - b.rotation.x) * 0.15; b.position.y += (-0.12 - b.position.y) * 0.15; }
     else if (sl) { b.rotation.x += (1.15 - b.rotation.x) * 0.35; b.position.y += (0.0 - b.position.y) * 0.35; }
     else { b.rotation.x += (0.12 - b.rotation.x) * 0.3; b.position.y += (0 - b.position.y) * 0.3; }
-    if (state === "over") { this.pLegL.rotation.x = 0.6; this.pLegR.rotation.x = -0.4; this.pArmL.rotation.x = -1.2; this.pArmR.rotation.x = -0.9; return; }
+    if (state === "over") { R.lL.rotation.x = 0.6; R.lR.rotation.x = -0.4; R.aL.rotation.x = -1.2; R.aR.rotation.x = -0.9; return; }
     if (air) {
-      this.pLegL.rotation.x = -1.0; this.pLegR.rotation.x = 0.45; this.pArmL.rotation.x = -2.4; this.pArmR.rotation.x = -2.0;
+      R.lL.rotation.x = -1.0; R.lR.rotation.x = 0.45; R.aL.rotation.x = -2.4; R.aR.rotation.x = -2.0;
     } else if (sl) {
-      this.pLegL.rotation.x = -1.3; this.pLegR.rotation.x = -1.1; this.pArmL.rotation.x = -0.4; this.pArmR.rotation.x = -0.4;
+      R.lL.rotation.x = -1.3; R.lR.rotation.x = -1.1; R.aL.rotation.x = -0.4; R.aR.rotation.x = -0.4;
     } else {
       const s = Math.sin(ph * 1.15) * 1.0;
-      this.pLegL.rotation.x = s; this.pLegR.rotation.x = -s; this.pArmL.rotation.x = -s * 0.9; this.pArmR.rotation.x = s * 0.9;
-      this.pBody.position.y = Math.abs(Math.sin(ph * 1.15)) * 0.07;
+      R.lL.rotation.x = s; R.lR.rotation.x = -s; R.aL.rotation.x = -s * 0.9; R.aR.rotation.x = s * 0.9;
+      b.position.y = Math.abs(Math.sin(ph * 1.15)) * 0.07;
     }
   }
 

@@ -810,7 +810,7 @@ export class Renderer3D {
 
     this.drawObjects(objs, player, time, night);
     this.drawPlayer(player, down ? "over" : state, time, this.me);
-    const place = R => { if (!wh) return; const f = rot(R.P.position.x, R.P.position.z); R.P.position.x = f[0]; R.P.position.z = f[1]; R.P.rotation.y = ra; };
+    const place = R => { R.P.rotation.y = ra; if (!wh) return; const f = rot(R.P.position.x, R.P.position.z); R.P.position.x = f[0]; R.P.position.z = f[1]; };
     place(this.me);
     this.me.P.visible = !(inv > 0 && Math.floor(time * 12) % 2);                         // blink while briefly invulnerable after a revive
     if (!this.bubble) { this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.6, 1.0).multiplyScalar(1.6), transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); this.scene.add(this.bubble); }

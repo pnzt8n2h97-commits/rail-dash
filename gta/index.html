@@ -1194,7 +1194,7 @@ document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
       else mpOnMsg(m);
     },
     onClose() { if (!mp) return; mp.gone = true; if (state === "play") { if (mp.down) mpEnd(false); else { toast = "FRIEND LEFT"; toastT = 2; } } else st.textContent = "Your friend left."; },
-    onError(e) { joining = ""; st.textContent = (e && e.message) || "Connection failed — check the code and your signal."; }
+    onError(e) { joining = ""; st.textContent = ((e && e.message) || "Connection failed — check the code and your signal.") + (e && e.type ? " [" + e.type + "]" : ""); }
   });
   const hostGame = () => {
     show("host"); st.textContent = "Setting up…"; $("coCode").textContent = "····"; $("coQr").innerHTML = "";

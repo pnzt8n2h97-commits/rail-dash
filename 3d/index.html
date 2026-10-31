@@ -328,7 +328,7 @@ function spick(a) { return a[(srng() * a.length) | 0]; }
 
 function spawnRow() {
   const z = nextSpawnZ;
-  const jz = inJuncZone(dist + z); if (jz !== null) { nextSpawnZ = jz + 14 - dist; return; }   // keep the fork clear
+  const jz = inJuncZone(dist + z); if (jz !== null) { nextSpawnZ = jz + 110 - dist; return; }   // keep the fork clear
   { const m = srng(); rowMode = m < 0.3 ? 0 : m < 0.65 ? 1 : 2; rowCol = 1 + ((srng() * (COIN_PAL.length - 1)) | 0); }
   const difficulty = Math.min(1, (dist + z) / 7500), gk = 1 + difficulty * 0.45;   // gaps widen with pace so reaction time stays fair
   const roll = srng();

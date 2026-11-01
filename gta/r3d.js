@@ -597,6 +597,36 @@ export class Renderer3D {
     }
   }
 
+  makeJetpack(glow) {          // twin tanks + nozzles; with glow=true it's the floating pickup
+    const S = THREE.MeshStandardMaterial, g = new THREE.Group();
+    const body = patch(new S({ color: 0xd8dde4, roughness: 0.3, metalness: 0.8, emissive: glow ? 0xff5a1a : 0x000000, emissiveIntensity: glow ? 0.6 : 0 })), red = patch(new S({ color: 0xd8321e, roughness: 0.5 }));
+    for (const x of [-0.13, 0.13]) {
+      const t = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.38, 4, 10), body); t.position.set(x, 0, 0); g.add(t);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.1, 10), red); cap.position.set(x, -0.3, 0); g.add(cap);
+    }
+    return g;
+  }
+
+  // jetpack on the back (with flames) and a hoverboard under the feet, shown while those power-ups run
+  gear(R, jet, board, time) {
+    if (!R.jp) {
+      R.jp = this.makeJetpack(false); R.jp.position.set(0, 1.36, 0.36); R.body.add(R.jp);
+      R.fl = [];
+      for (const x of [-0.13, 0.13]) {
+        const f = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.6, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.55, 0.15).multiplyScalar(3), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        f.rotation.x = Math.PI; f.position.set(x, -0.62, 0); R.jp.add(f); R.fl.push(f);
+      }
+      const bd = new THREE.Group(), S = THREE.MeshStandardMaterial;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 1.45), patch(new S({ color: 0x2a1640, roughness: 0.4, metalness: 0.3 }))); bd.add(deck);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.04, 1.52), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.3, 0.85).multiplyScalar(2.2), toneMapped: false })); rim.position.y = -0.04; bd.add(rim);
+      const glo = new THREE.Mesh(this.glowPlane, new THREE.MeshBasicMaterial({ map: this.glowTex.white, color: new THREE.Color(1.0, 0.3, 0.85), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); glo.scale.set(1.2, 1, 1.8); glo.position.y = -0.2; bd.add(glo);
+      bd.position.y = 0.12; R.P.add(bd); R.bd = bd;
+    }
+    R.jp.visible = !!jet; R.bd.visible = !!board && !jet;
+    if (jet) for (const f of R.fl) { const k = 0.8 + Math.random() * 0.5; f.scale.set(1, k, 1); }
+    if (R.bd.visible) R.bd.position.y = 0.12 + Math.sin(time * 6) * 0.04;
+  }
+
   grabRunner() { return { P: this.player, body: this.pBody, lL: this.pLegL, lR: this.pLegR, aL: this.pArmL, aR: this.pArmR }; }
 
   buildPlayer(alt) {
@@ -692,6 +722,8 @@ export class Renderer3D {
     const dm2 = new THREE.Group(); dm2.add(new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: labelTex("x2", "#ffd23f"), transparent: true, toneMapped: false, side: THREE.DoubleSide }))); this.itemProto.double = dm2;
     const sl = new THREE.Group(); sl.add(new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: labelTex("\u23f1", "#b78cff"), transparent: true, toneMapped: false, side: THREE.DoubleSide }))); this.itemProto.slow = sl;
     const jk = new THREE.Group(); jk.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.42), glowM(0.15, 1.0, 0.4))); const jr = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 24), glowM(1.0, 0.85, 0.2)); jr.rotation.x = Math.PI / 2.4; jk.add(jr); this.itemProto.jackpot = jk;
+    this.itemProto.jetpack = this.makeJetpack(true);
+    { const bdG = new THREE.Group(), deck = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.95, 4, 12), glowM(1.0, 0.3, 0.85)); deck.rotation.z = Math.PI / 2; deck.scale.set(1, 1, 0.35); bdG.add(deck); bdG.rotation.x = -0.5; this.itemProto.board = bdG; }
     for (const k in this.itemProto) this.itemProto[k].scale.multiplyScalar(1.4);   // a bit bigger so they read at speed
     this.objMesh = new Map();
     // particles
@@ -801,11 +833,23 @@ export class Renderer3D {
       for (const a of this.arms) {
         a.g.position.set(a.sd * aR * (1 - Math.cos(jn.ang)), 0, cz + JR - aR * Math.sin(jn.ang)); a.g.rotation.y = -a.sd * jn.ang;
         const th = a.sd < 0 ? jn.tl : jn.tr;
+        let dirty = false;
         a.slots.forEach((sl, i) => {
           const k = jn.g / SP + 1 + i;
-          if (sl.k !== k || sl.th !== th) { this.configSlot(sl, k, th); sl.th = th; }
+          if (sl.k !== k || sl.th !== th) { this.configSlot(sl, k, th); sl.th = th; dirty = true; sl.fresh = true; }
           sl.g.position.z = -(8 + 16 * (i + 1) - aL);
         });
+        if (dirty || a.key !== jn.g) {   // find the side-street pieces that would stick into the main street ahead (walls in your path if you go straight)
+          a.key = jn.g; const gp = a.g.position.clone(); a.g.position.set(gp.x, 0, gp.z - cz); a.g.updateMatrixWorld(true);
+          const bx = this.tmpBox || (this.tmpBox = new THREE.Box3());
+          for (const sl of a.slots) { const fr = sl.fresh; sl.fresh = false; sl.g.traverse(m => {
+            if (!m.isMesh) return; if (fr || m.userData.base === undefined) m.userData.base = m.visible;
+            bx.setFromObject(m); m.userData.intr = bx.min.x < 9 && bx.max.x > -9 && bx.min.z < 9;
+          }); }
+          a.g.position.copy(gp); a.g.updateMatrixWorld(true);
+        }
+        const mine = wh && wh.sd === a.sd;        // turning into this street: show all of it
+        for (const sl of a.slots) sl.g.traverse(m => { if (m.isMesh && m.userData.base !== undefined) m.visible = m.userData.base && (mine || !m.userData.intr); });
       }
     }
     // street segments
@@ -822,13 +866,14 @@ export class Renderer3D {
 
     this.drawObjects(objs, player, time, night);
     this.drawPlayer(player, down ? "over" : state, time, this.me);
+    this.gear(this.me, st.jet > 0, st.board > 0, time);
     const place = R => { R.P.rotation.y = ra; if (!wh) return; const f = rot(R.P.position.x, R.P.position.z); R.P.position.x = f[0]; R.P.position.z = f[1]; };
     place(this.me);
     this.me.P.visible = !(inv > 0 && Math.floor(time * 12) % 2);                         // blink while briefly invulnerable after a revive
     if (!this.bubble) { this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.6, 1.0).multiplyScalar(1.6), transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); this.scene.add(this.bubble); }
     this.bubble.visible = !!st.shield; if (st.shield) { this.bubble.position.set(this.me.P.position.x, this.me.P.position.y + 1.05, this.me.P.position.z); this.bubble.scale.setScalar(1 + Math.sin(time * 6) * 0.03); }
     this.pal.P.visible = !!partner;
-    if (partner) { this.drawPlayer(partner, partner.down ? "over" : "play", time, this.pal); place(this.pal); }
+    if (partner) { this.drawPlayer(partner, partner.down ? "over" : "play", time, this.pal); this.gear(this.pal, partner.jet, partner.board, time); place(this.pal); }
     this.drawParticles(particles);
 
     // light + shadow follow the player

@@ -16,7 +16,7 @@
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
   canvas{display:block;position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh}
   #gl{z-index:0}#c{z-index:1;pointer-events:none;background:transparent}
-  .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:safe center;overflow-y:auto;-webkit-overflow-scrolling:touch;
     color:#fff;text-align:center;padding:24px;gap:10px;
     background:radial-gradient(ellipse at 50% 40%,rgba(40,20,90,.45),rgba(14,6,34,.88));
     -webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
@@ -30,6 +30,7 @@
     box-shadow:0 6px 0 #b86e00,0 12px 28px rgba(255,159,28,.35)}
   button:active{transform:translateY(3px);box-shadow:0 3px 0 #b86e00}
   .stat{font-size:20px;font-weight:600}
+  @media (max-height:860px){ #start small { display:none } #start p { margin:4px 0 } }
   .mis{margin:10px 0 4px;padding:10px 14px;border-radius:14px;background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.15);max-width:340px;width:calc(100% - 32px);text-align:left;font-size:14px;line-height:1.5}
   .mis .mh{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;margin-bottom:4px;letter-spacing:.04em}
   .mis .mx{color:#ffd23f;font-size:20px}
@@ -222,7 +223,7 @@ function mHTML() {
       return '<div class="row' + (f >= 1 ? ' done' : '') + '"><span>' + (f >= 1 ? '✔ ' : '') + d.t(m.n) + '</span><span>' + Math.floor(m.p) + '/' + m.n + '</span></div><div class="bar"><i style="width:' + (f * 100).toFixed(0) + '%"></i></div>'; }).join("") +
     '<div style="opacity:.6;font-size:12px">Complete all three to raise your multiplier for every future run.</div>';
 }
-function mShow() { for (const id of ["misStart", "misOver"]) { const e = document.getElementById(id); if (e) e.innerHTML = mHTML(); } }
+function mShow() { for (const id of ["misStart", "misOver"]) { const e = document.getElementById(id); if (e) { e.innerHTML = mHTML(); e.parentNode.appendChild(e); } } }   // missions sit under the buttons so PLAY / CO-OP stay on screen
 let camX = 0, camY = CAM_H, fogRGB = [255, 195, 113], nightAmt = 0;
 let demo = true, demoResets = 0, botT = 0;   // attract mode: the menu plays itself behind the title
 function vib(ms) { if (demo) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }

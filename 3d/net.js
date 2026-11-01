@@ -11,44 +11,49 @@
     { urls: ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443", "turns:openrelay.metered.ca:443?transport=tcp"], username: "openrelayproject", credential: "openrelayproject" }
   ] };
   const MQTTJS = "https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js";
-  const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
+  const BROKERS = ["wss://mqtt.eclipseprojects.io/mqtt", "wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
   const loadMqtt = () => new Promise((res, rej) => {
     if (window.mqtt) return res();
     const sc = document.createElement("script"); sc.src = MQTTJS; sc.onload = res; sc.onerror = () => rej(new Error("Couldn't load the relay service")); document.head.appendChild(sc);
   });
   // ---- relay transport: when the phones can't reach each other directly (strict NAT / mobile data), messages go through a public MQTT broker ----
   function mqttLink(code, role, cb, onFail) {
-    let open = false, dead = false, cl = null;
+    // connects to every relay at once (a phone's network may block some of them); the first one that completes the hello/welcome handshake carries the game
+    let open = false, dead = false, act = -1, fails = 0;
+    const cls = [], up = [];
     const tIn = "rd1/" + code + "/" + (role === "host" ? "g" : "h"), tOut = "rd1/" + code + "/" + (role === "host" ? "h" : "g");
-    const pub = o => { try { if (cl && cl.connected) cl.publish(tOut, JSON.stringify(o)); } catch (e) {} };
-    const link = { send: m => { if (open) pub({ m }); }, close: () => { pub({ bye: 1 }); dead = true; try { cl && cl.end(true); } catch (e) {} } };
+    const pubOn = (i, o) => { try { const c = cls[i]; if (c && c.connected) c.publish(tOut, JSON.stringify(o)); } catch (e) {} };
+    const pubAll = o => { for (let i = 0; i < cls.length; i++) pubOn(i, o); };
+    const link = { send: m => { if (open && act >= 0) pubOn(act, { m }); }, close: () => { if (act >= 0) pubOn(act, { bye: 1 }); else pubAll({ bye: 1 }); dead = true; for (const c of cls) try { c && c.end(true); } catch (e) {} } };
     const connect = i => {
-      if (dead) return;
-      let up = false;
-      cl = window.mqtt.connect(BROKERS[i], { clientId: "rd" + Math.random().toString(36).slice(2, 10), connectTimeout: 6000, reconnectPeriod: 0, clean: true });
+      const cl = cls[i] = window.mqtt.connect(BROKERS[i], { clientId: "rd" + Math.random().toString(36).slice(2, 10), connectTimeout: 8000, reconnectPeriod: 0, clean: true });
       cl.on("connect", () => {
-        up = true;
+        up[i] = true;
         cl.subscribe(tIn, { qos: 0 }, () => {
           if (role !== "guest") return;
-          const hello = () => { if (open || dead) return; pub({ hello: 1 }); setTimeout(hello, 1000); };
+          const hello = () => { if (open || dead) return; pubOn(i, { hello: 1 }); setTimeout(hello, 1000); };
           hello();
         });
       });
       cl.on("message", (t, buf) => {
         let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; }
-        if (d.hello && role === "host") { if (!open && !(cb.busy && cb.busy())) { cb.dropWeb && cb.dropWeb(); pub({ welcome: 1 }); open = true; cb.onOpen && cb.onOpen(link); } else if (open) pub({ welcome: 1 }); }
-        else if (d.welcome && role === "guest") { if (!open) { open = true; cb.onOpen && cb.onOpen(link); } }
-        else if (d.bye) { if (open) { open = false; cb.onClose && cb.onClose(); } }
+        if (d.hello && role === "host") {
+          if (!open && !(cb.busy && cb.busy())) { cb.dropWeb && cb.dropWeb(); act = i; pubOn(i, { welcome: 1 }); open = true; cb.onOpen && cb.onOpen(link); }
+          else if (open && i === act) pubOn(i, { welcome: 1 });
+        }
+        else if (d.welcome && role === "guest") { if (!open) { act = i; open = true; cb.onOpen && cb.onOpen(link); } }
+        else if (i !== act) return;
+        else if (d.bye) { if (open) { open = false; act = -1; cb.onClose && cb.onClose(); } }
         else if (d.m && open) cb.onMsg && cb.onMsg(d.m);
       });
       cl.on("error", () => {});
       cl.on("close", () => {
         if (dead) return;
-        if (!up) { if (i + 1 < BROKERS.length) connect(i + 1); else onFail && onFail(new Error("Relay unavailable")); }
-        else if (open) { open = false; cb.onClose && cb.onClose(); }
+        if (!up[i]) { if (++fails >= BROKERS.length && !open) onFail && onFail(new Error("Relay unavailable on this network")); }
+        else if (open && i === act) { open = false; act = -1; cb.onClose && cb.onClose(); }
       });
     };
-    loadMqtt().then(() => connect(0)).catch(e => onFail && onFail(e));
+    loadMqtt().then(() => { for (let i = 0; i < BROKERS.length; i++) connect(i); }).catch(e => onFail && onFail(e));
     return link;
   }
 

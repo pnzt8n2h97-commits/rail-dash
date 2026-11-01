@@ -875,6 +875,12 @@ export class Renderer3D {
     this.pal.P.visible = !!partner;
     if (partner) { this.drawPlayer(partner, partner.down ? "over" : "play", time, this.pal); this.gear(this.pal, partner.jet, partner.board, time); place(this.pal); }
     this.drawParticles(particles);
+    if (st.chase) {                                           // the security helicopter's searchlight sweeps over the runner
+      if (!this.chaseSpot) { this.chaseSpot = new THREE.Mesh(this.glowPlane, new THREE.MeshBasicMaterial({ map: this.glowTex.white, color: new THREE.Color(1.0, 0.85, 0.7).multiplyScalar(1.6), transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false })); this.chaseSpot.renderOrder = 3; this.scene.add(this.chaseSpot); }
+      const prox = 1 - clamp(st.chase.gap / 34, 0, 1), sp = this.chaseSpot;
+      sp.visible = true; sp.position.set(this.me.P.position.x + Math.sin(time * 1.7) * (1.6 - prox), 0.05, this.me.P.position.z + 1.4 - prox * 1.6); sp.scale.set(7 + prox * 5, 1, 7 + prox * 5);
+      sp.material.opacity = 0.28 + prox * 0.4 + (Math.floor(time * 6) % 2) * 0.06;
+    } else if (this.chaseSpot) this.chaseSpot.visible = false;
 
     // light + shadow follow the player
     this.sunTarget.position.set(pathX, 0, pathZ - 6); this.sun.position.set(pathX - 9, 13, pathZ);
@@ -918,7 +924,7 @@ export class Renderer3D {
         g.userData.panels.forEach((p, i) => { const on = player.lane === i - 1; p.material.opacity = on ? 1 : 0.4; p.material.color.setScalar((on ? 1.6 : 1.0) * (1 + night * 0.8) * (on ? pulse + 0.25 : 1)); });
         g.userData.pads.forEach((p, i) => { const on = player.lane === i - 1; p.material.opacity = (on ? 0.55 : 0.22) * (o.z < 0 ? 0 : 1); });
       } else if (o.t === "train") {
-        g.position.set(o.lane * LANE_W, 0, -(o.z + this.zoff));
+        g.position.set(o.lx !== undefined ? o.lx : o.lane * LANE_W, 0, -(o.z + this.zoff));
         const b = g.userData.beam; if (b) b.visible = night > 0.05 || true;
       } else if (o.t === "magnet" || this.itemProto[o.t]) {
         if (o.taken) { g.visible = false; continue; }

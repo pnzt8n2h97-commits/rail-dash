@@ -30,6 +30,9 @@
     box-shadow:0 6px 0 #b86e00,0 12px 28px rgba(255,159,28,.35)}
   button:active{transform:translateY(3px);box-shadow:0 3px 0 #b86e00}
   .stat{font-size:20px;font-weight:600}
+  #chaseFx{position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;transition:opacity .4s;box-shadow:inset 0 0 90px 10px rgba(255,40,60,.6);animation:siren .5s steps(1) infinite}
+  #chaseFx.on{opacity:1}
+  @keyframes siren{0%{box-shadow:inset 0 0 90px 10px rgba(255,40,60,.6)}50%{box-shadow:inset 0 0 90px 10px rgba(50,110,255,.6)}}
   @media (max-height:860px){ #start small { display:none } #start p { margin:4px 0 } }
   .mis{margin:10px 0 4px;padding:10px 14px;border-radius:14px;background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.15);max-width:340px;width:calc(100% - 32px);text-align:left;font-size:14px;line-height:1.5}
   .mis .mh{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;margin-bottom:4px;letter-spacing:.04em}
@@ -63,6 +66,7 @@
 <body>
 <canvas id="gl"></canvas>
 <canvas id="c"></canvas>
+<div id="chaseFx"></div>
 <button id="fsBtn" aria-label="Toggle full screen" title="Full screen (F)">⛶</button>
 <button id="muteBtn" aria-label="Toggle sound">🔊</button>
 <button id="pauseBtn" aria-label="Pause" title="Pause (P)">❚❚</button>
@@ -168,6 +172,7 @@ const ITEM = { boost: 1, heart: 1, shield: 1, double: 1, slow: 1, jackpot: 1, je
 function addB(n) { bonus += dbl > 0 ? n * 2 : n; }
 let lives = 3, inv = 0, boost = 0, streak = 0, streakT = 0, bonus = 0, nextCP = 500;   // hearts, brief invulnerability, boost power-up, coin streak, bonus points, next checkpoint
 const comboMult = () => 1 + Math.min(4, (streak / 8) | 0);
+let chase = null, nextChase = 2300, rushLane = 0, lastSec = null, heliT = 0, secBanner = 0;   // security chase, rush-hour lane walk, current special section
 let juncN = 0, juncObj = null, turns = [], routes = [], curTheme = 0, whip = null, jPast = null;   // routes: where the scenery changes (each turn leads to a different district)
 const THEME_NAMES = ["DOWNTOWN", "NEON STRIP", "HARBOR"];
 const jAng = n => 0.95 + hsh(n * 3 + 1) * 0.5;                    // each junction branches off at its own angle (about 55-83 degrees), not always a right angle
@@ -341,6 +346,7 @@ function reset() {
   camX = 0; camY = CAM_H;
   nextSpawnZ = 28;
   juncN = 0; juncObj = null; turns = []; routes = []; curTheme = 0; whip = null; jPast = null;
+  chase = null; nextChase = 2300 + ((hsh(7) * 300) | 0); rushLane = 0; lastSec = null; heliT = 0; secBanner = 0; { const f = document.getElementById("chaseFx"); f && f.classList.remove("on"); }
   shield = false; dbl = 0; slow = 0; jet = 0; board = 0; jetAcc = 0;
   lives = 3; inv = 0; boost = 0; streak = 0; streakT = 0; bonus = 0; nextCP = 500;
   srng = mulberry32(nextSeed != null ? nextSeed : (Math.random() * 4294967296) >>> 0); nextSeed = null;
@@ -354,6 +360,32 @@ function inJuncZone(a) {                                         // keep the app
   for (let n = Math.max(0, n0 - 1); n <= n0 + 1; n++) { const g = juncPos(n); if (a > g - 30 && a < g + 110) return g; }
   return null;
 }
+
+/* ---------- special sections (3D only): every 1600 m a RUSH HOUR wall of trains with one gap, then a COIN HEAVEN reward ---------- */
+function sectionAt(a) {
+  if (!JUNC || a < 1100) return null;
+  const n = Math.floor((a - 1100) / 1600), off = a - 1100 - n * 1600;
+  return off < 300 ? "rush" : off < 420 ? "heaven" : null;
+}
+function spawnSection(sec, z) {
+  if (sec === "rush") {
+    const d = ((srng() * 3) | 0) - 1; rushLane = Math.max(-1, Math.min(1, rushLane + d));
+    for (const l of LANES) {
+      if (l === rushLane) { for (let i = 0; i < 3; i++) objs.push({ t: "coin", lane: l, z: z + i * 2.4, y: 0.9, taken: false, c: cc(i) }); continue; }
+      objs.push({ t: "train", lane: l, z, len: 7, hue: spick([8, 200, 140, 280, 40]), ramp: false });
+    }
+    nextSpawnZ += 7 + 14;
+  } else {
+    const k0 = Math.floor((dist + z) / 2.2);
+    for (let i = 0; i < 7; i++) {
+      const ph = (k0 + i) * 0.28;
+      for (const l of LANES) objs.push({ t: "coin", lane: l, z: z + i * 2.2, y: 0.9 + (Math.sin(ph + l * 1.3) > 0.55 ? 1.6 : 0), taken: false, c: cc(i + l + 1) });
+    }
+    if (srng() < 0.12) objs.push({ t: ["boost", "jackpot", "double"][(srng() * 3) | 0], lane: spick(LANES), z: z + 16, y: 1.0, taken: false });
+    nextSpawnZ += 7 * 2.2 + 1;
+  }
+}
+const trX = o => o.lx !== undefined ? o.lx : o.lane * LANE_W;
 
 /* ---------- Projection ----------
    world: x (lateral), y (up), z (forward distance from player).
@@ -393,6 +425,7 @@ function spick(a) { return a[(srng() * a.length) | 0]; }
 function spawnRow() {
   const z = nextSpawnZ;
   const jz = inJuncZone(dist + z); if (jz !== null) { nextSpawnZ = jz + 110 - dist; return; }   // keep the fork clear
+  if (JUNC) { const sec = sectionAt(dist + z); if (sec) return spawnSection(sec, z); }
   { const m = srng(); rowMode = m < 0.3 ? 0 : m < 0.65 ? 1 : 2; rowCol = 1 + ((srng() * (COIN_PAL.length - 1)) | 0); }
   const difficulty = Math.min(1, (dist + z) / 7500), gk = 1 + difficulty * 0.3;   // gaps widen with pace so reaction time stays fair
   const roll = srng();
@@ -423,6 +456,13 @@ function spawnRow() {
       objs.push({ t: "high", lane: l2, z, len: 1 });
     }
     nextSpawnZ += srnd(19, 27) * gk;
+  } else if (JUNC && dist + z > 500 && roll < 0.8 + difficulty * 0.05) {
+    // an oncoming train: faster than the world, and sometimes it swings into the next lane as it nears
+    const l = spick(LANES), mv = 9 + srng() * 6, tr = { t: "train", lane: l, z, len: 9, hue: spick([8, 200, 140, 280, 40]), ramp: false, mv };
+    if (srng() < 0.55) { const opts = LANES.filter(x => Math.abs(x - l) === 1); tr.sw = spick(opts); tr.swAt = 48 + srng() * 14; tr.lx = l * LANE_W; }
+    objs.push(tr);
+    const cl = spick(LANES.filter(x => x !== l)); for (let i = 0; i < 5; i++) objs.push({ t: "coin", lane: cl, z: z + i * 2.2, y: 0.9, taken: false, c: cc(i) });
+    nextSpawnZ += 46;
   } else {
     // trains
     const len = 10 + ((srng() * 14) | 0);
@@ -855,7 +895,7 @@ function update(dt) {
   const px = player.x;
   for (const o of objs) {
     if (o.t !== "train") continue;
-    if (Math.abs(o.lane * LANE_W - px) > LANE_W * 0.55) continue;
+    if (Math.abs(trX(o) - px) > LANE_W * 0.55) continue;
     const front = o.z, back = o.z + o.len;
     // ramp: the ground rises smoothly from the track to the roof as the train's front approaches
     if (o.ramp && front > 0.8 && front < RAMP_LEN + 0.3)
@@ -866,7 +906,7 @@ function update(dt) {
       else if (front < -0.6 && bumpT > 0) { /* still recovering from a bump */ }
       else if (front < -0.6 && player.lane !== player.prevLane) {
         // clipped the side of a train while changing lanes: bounce back instead of dying
-        player.lane = player.prevLane; bumpT = 0.5; shake = 0.6;
+        player.lane = player.prevLane; bumpT = 0.5; shake = 0.6; noteHit();
         beep(220, 0.2, "sawtooth", 0.08, 110); vib(40);
         burst(px, 1, 0, 8, "#ffffff");
       }
@@ -891,6 +931,10 @@ function update(dt) {
 
   // move world
   for (const o of objs) o.z -= dz;
+  if (JUNC) for (const o of objs) if (o.mv) {
+    o.z -= o.mv * dt;
+    if (o.sw !== undefined && o.z < o.swAt) { const tx = o.sw * LANE_W, st = LANE_W * dt / 0.55; o.lx += Math.max(-st, Math.min(st, tx - o.lx)); if (o.lx === tx) o.lane = o.sw; }
+  }
   nextSpawnZ -= dz;
   while (nextSpawnZ < DRAW_DIST + 20) spawnRow();
   if (JUNC) {
@@ -929,6 +973,7 @@ function update(dt) {
     }
   }
 
+  if (JUNC) specialTick(dt);
   // collisions with obstacles / coins
   const h = playerHeight();
   for (const o of objs) {
@@ -964,6 +1009,7 @@ function update(dt) {
       }
     }
   }
+  if (chase && chase.gap <= 0 && inv <= 0 && boost <= 0 && jet <= 0 && !dead) { dead = true; chase.gap = 16; flash = 0.6; toast = "CAUGHT!"; toastT = 1; }
   if (MP && mp) {
     if (mp.inv > 0) mp.inv -= dt;
     if (dead && !mp.down && mp.inv <= 0 && boost <= 0) { if (shield) shieldBreak(); else if (board > 0) boardBreak(); else mpDown(); }
@@ -972,7 +1018,7 @@ function update(dt) {
     if (shield) shieldBreak();
     else if (board > 0) boardBreak();
     else if (lives > 1) {            // a hit costs a heart, not the run
-      lives--; inv = 2.2; streak = 0; shake = 0.9; flash = 0.7;
+      noteHit(); lives--; inv = 2.2; streak = 0; shake = 0.9; flash = 0.7;
       beep(200, 0.3, "sawtooth", 0.09, 70); vib(60); burst(player.x, player.y + 1, 0, 18, "#ff5d8f");
       toast = lives === 1 ? "LAST LIFE!" : "OUCH!"; toastT = 1.1;
     } else return crash();
@@ -1051,11 +1097,48 @@ function drawHints() {
 }
 
 function shieldBreak() {
+  noteHit();
   shield = false; inv = 1.5; if (MP && mp) mp.inv = 1.5; flash = 0.6; shake = 0.5;
   beep(700, 0.25, "triangle", 0.08, 200); vib(40); burst(player.x, player.y + 1, 0, 22, "#6fb8ff");
   toast = "SHIELD BROKE!"; toastT = 1.1;
 }
+function noteHit() { if (chase) { chase.gap -= 13; shake = Math.max(shake, 0.5); } }
+function specialTick(dt) {
+  const sec = sectionAt(dist);
+  if (sec !== lastSec) {
+    if (sec === "rush") { toast = "RUSH HOUR! FIND THE GAP"; toastT = 2.2; beep(180, 0.5, "sawtooth", 0.08, 360); flash = 0.3; }
+    else if (sec === "heaven") { toast = "COIN HEAVEN!"; toastT = 2.2; for (let k = 0; k < 4; k++) beep(700 + k * 200, 0.14, "triangle", 0.06); flash = 0.4; }
+    lastSec = sec;
+  }
+  if (!chase && dist >= nextChase && !sec && !whip && !inJuncZone(dist + 60)) {
+    chase = { t: 0, gap: 28, dur: 26 }; toast = "SECURITY CHASE! DON'T GET HIT"; toastT = 2.4; beep(300, 0.6, "sawtooth", 0.08, 900);
+  }
+  const fx = document.getElementById("chaseFx");
+  if (chase) {
+    chase.t += dt; chase.gap = Math.min(34, chase.gap + dt * 0.4);
+    heliT -= dt; if (heliT <= 0) { heliT = 0.12 + Math.max(0, chase.gap) * 0.008; beep(70, 0.07, "square", 0.045, 55); }
+    if (chase.t >= chase.dur) { chase = null; nextChase = dist + 2200 + ((hsh(Math.floor(dist)) * 500) | 0); addB(400); toast = "ESCAPED! +400"; toastT = 2; flash = 0.5; for (let k = 0; k < 4; k++) beep(600 + k * 180, 0.14, "triangle", 0.06); }
+  }
+  if (fx) fx.classList.toggle("on", !!chase);
+}
+function drawSpecial() {
+  const fs = Math.round(Math.min(W, 500) * 0.04);
+  ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = "900 " + fs + "px system-ui,sans-serif"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,.75)";
+  for (const o of objs) if (o.mv && o.z > 8 && o.z < 130) {      // a flashing arrow over every oncoming train
+    const p = r3d.toScreen(trX(o), 4.6, o.z); if (!p || p.sy < 0 || p.sy > H) continue;
+    ctx.fillStyle = Math.floor(time * 8) % 2 ? "#ff3b4f" : "#ffd23f"; const t = o.sw !== undefined ? "\u26a0 \u21c4" : "\u26a0";
+    ctx.strokeText(t, p.sx, p.sy); ctx.fillText(t, p.sx, p.sy);
+  }
+  if (chase) {
+    const bw = Math.min(W * 0.5, 220), x0 = W / 2 - bw / 2, y0 = H - 54;
+    ctx.fillStyle = "rgba(0,0,0,.45)"; roundRect(x0, y0, bw, 10, 5); ctx.fill();
+    const f = Math.max(0, Math.min(1, chase.gap / 34)); ctx.fillStyle = f < 0.35 ? "#ff3b4f" : "#5dff7a"; roundRect(x0, y0, Math.max(8, bw * f), 10, 5); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "800 " + Math.round(fs * 0.8) + "px system-ui,sans-serif"; ctx.strokeText("\u{1F681} CHASE " + Math.ceil(chase.dur - chase.t) + "s", W / 2, y0 - 12); ctx.fillText("\u{1F681} CHASE " + Math.ceil(chase.dur - chase.t) + "s", W / 2, y0 - 12);
+  }
+  ctx.restore();
+}
 function boardBreak() {
+  noteHit();
   board = 0; inv = 1.5; if (MP && mp) mp.inv = 1.5; flash = 0.5; shake = 0.6;
   beep(380, 0.3, "square", 0.07, 120); vib(40); burst(player.x, player.y + 0.3, 0, 22, "#ff9a3d");
   toast = "BOARD SMASHED!"; toastT = 1.1;
@@ -1141,6 +1224,7 @@ function drawHUD() {
     ctx.fillStyle = "#fff"; ctx.fillText("MAGNET", 134, by - 3);
   }
   drawExtras();
+  if (JUNC) drawSpecial();
   if (MP && mp) drawMPHud();
   if (toastT > 0) {
     ctx.globalAlpha = Math.min(1, toastT * 2);
@@ -1163,7 +1247,7 @@ function skyState() {
 
 function render() {
   const sky = skyState();
-  r3d.draw({ objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, demo, magnet, paused, sky, turns, routes, whip, jlist: [juncObj && juncObj.ent, whip && whip.ent, jPast].filter(Boolean), partner: mpView(), down: !!(mp && mp.down), inv: Math.max(inv, mp ? mp.inv : 0), boost, shield, slow, dbl, jet, board });
+  r3d.draw({ objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, demo, magnet, paused, sky, turns, routes, whip, jlist: [juncObj && juncObj.ent, whip && whip.ent, jPast].filter(Boolean), partner: mpView(), down: !!(mp && mp.down), inv: Math.max(inv, mp ? mp.inv : 0), boost, shield, slow, dbl, jet, board, chase });
   ctx.clearRect(0, 0, W, H);                    // the 2D canvas now only carries the HUD and the coaching hints
   if (state === "play") drawForkHint();
   if (state === "play" && runs < 3) drawHints();
@@ -1318,7 +1402,7 @@ mShow();
   if (jc) { $("start").classList.add("hidden"); coopEl.classList.remove("hidden"); show("join"); inp.value = jc.toUpperCase(); joinGame(jc); }
 }
 reset();
-if (location.search.indexOf('debug') >= 0) window.__dbg = { set dist(v) { dist = v; }, get dist() { return dist; }, get objs() { return objs; }, get player() { return player; }, set speed(v) { speed = v; }, get mp() { return mp; }, get coins() { return coins; }, set coins(v) { coins = v; }, get lives() { return lives; }, set shield(v) { shield = v; }, get shield() { return shield; }, set dbl(v) { dbl = v; }, set slow(v) { slow = v; }, get boost() { return boost; }, set jet(v) { jet = v; }, get jet() { return jet; }, set board(v) { board = v; }, set boost(v) { boost = v; }, get inv() { return inv; }, get state() { return state; }, get turns() { return turns; }, get routes() { return routes; }, get whip() { return whip; }, set whip(v) { whip = v; }, jEntry, juncPos, get juncObj() { return juncObj; }, set juncN(v) { juncN = v; }, get juncN() { return juncN; }, r3d };
+if (location.search.indexOf('debug') >= 0) window.__dbg = { set dist(v) { dist = v; }, get dist() { return dist; }, get objs() { return objs; }, get player() { return player; }, set speed(v) { speed = v; }, get mp() { return mp; }, get coins() { return coins; }, set coins(v) { coins = v; }, get lives() { return lives; }, set shield(v) { shield = v; }, get shield() { return shield; }, set dbl(v) { dbl = v; }, set slow(v) { slow = v; }, get boost() { return boost; }, set chase(v) { chase = v; }, set nextSpawnZ(v) { nextSpawnZ = v; }, set nextChase(v) { nextChase = v; }, set jet(v) { jet = v; }, get jet() { return jet; }, set board(v) { board = v; }, set boost(v) { boost = v; }, get inv() { return inv; }, get state() { return state; }, get turns() { return turns; }, get routes() { return routes; }, get whip() { return whip; }, set whip(v) { whip = v; }, jEntry, juncPos, get juncObj() { return juncObj; }, set juncN(v) { juncN = v; }, get juncN() { return juncN; }, r3d };
 requestAnimationFrame(frame);
 
 // expose for tests

@@ -30,7 +30,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await p.goto(base + "/" + page + "/index.html?debug&nodraw" + extra);
     await p.waitForFunction(() => window.__dbg, null, { timeout: 20000 });
     await p.keyboard.press("Enter"); await sleep(300);
-    await p.evaluate(() => { const D = window.__dbg; D.objs.splice(0); D.nextSpawnZ = 400; D.nextChase = 1e9; });
+    await p.evaluate(() => { const D = window.__dbg; D.objs.splice(0); D.nextSpawnZ = 400; D.nextChase = 1e9; D.nextStage = 1e9; });
     return p;
   }
   const D = (p, f, a) => p.evaluate(f, a);
@@ -132,6 +132,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await D(p, () => window.__dbg.objs.push({ t: "low", lane: 0, z: 10, len: 1 })); await until(p, () => window.__dbg.lives < 3);
     const c2 = await D(p, () => window.__dbg.chase && window.__dbg.chase.gap);
     ok("a hit lets the chaser close in", c2 < c1, (c1 || 0).toFixed(1) + " -> " + (c2 || 0).toFixed(1));
+    ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
+  }
+
+  console.log("Stages");
+  {
+    const p = await game();
+    await D(p, () => { const d = window.__dbg; d.dist = 995; d.nextStage = 1000; d.nextSpawnZ = 400; d.objs.splice(0); });
+    ok("rest stop after stage 1", await until(p, () => window.__dbg.state === "rest", 15000));
+    ok("progress saved", await p.evaluate(() => { try { return JSON.parse(localStorage.getItem("raildash_cp3")).stage === 2; } catch (e) { return false; } }));
+    await p.click("#restGo");
+    ok("next stage resumes after the countdown", await until(p, () => window.__dbg.state === "play" && window.__dbg.dist > 1010, 15000));
+    await p.reload(); await p.waitForFunction(() => window.__dbg);
+    const shown = await p.evaluate(() => getComputedStyle(document.getElementById("contBtn")).display !== "none");
+    ok("menu offers CONTINUE", shown);
+    await p.click("#contBtn");
+    ok("continue starts at the saved stage", await until(p, () => window.__dbg.state === "play" && window.__dbg.dist >= 1000, 8000));
     ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
   }
 

@@ -23,6 +23,7 @@
     box-shadow:0 6px 0 #b86e00,0 12px 28px rgba(255,159,28,.35)}
   button:active{transform:translateY(3px);box-shadow:0 3px 0 #b86e00}
   .stat{font-size:20px;font-weight:600}
+  button.ghost{background:transparent;box-shadow:none;border:2px solid rgba(255,255,255,.5);color:#fff}
   #chaseFx{position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;transition:opacity .4s;box-shadow:inset 0 0 90px 10px rgba(255,40,60,.6);animation:siren .5s steps(1) infinite}
   #chaseFx.on{opacity:1}
   @keyframes siren{0%{box-shadow:inset 0 0 90px 10px rgba(255,40,60,.6)}50%{box-shadow:inset 0 0 90px 10px rgba(50,110,255,.6)}}
@@ -60,7 +61,17 @@
   <span style="color:#ffd23f">● Coins</span> · 🧲 magnet pulls them in</p>
   <div class="stat" id="bestStart"></div>
   <div class="mis" id="misStart"></div>
+  <button id="contBtn" style="display:none">CONTINUE</button>
   <button id="playBtn">PLAY</button>
+</div>
+
+<div id="rest" class="overlay hidden" style="z-index:6">
+  <h1 id="restH" style="font-size:clamp(32px,9vw,56px)">STAGE 1 CLEAR</h1>
+  <div class="stat" id="restStats"></div>
+  <p style="opacity:.75;margin:0">Rest stop · take a break. Your progress is saved.</p>
+  <button id="restGo">NEXT STAGE &#9654;</button>
+  <button class="ghost" id="restQuit" style="font-size:16px;padding:8px 22px">SAVE &amp; QUIT</button>
+  <div class="mis" id="misRest"></div>
 </div>
 
 <div id="pause" class="overlay hidden" style="z-index:6">
@@ -75,6 +86,7 @@
   <div class="stat" id="finalCoins"></div>
   <div class="stat" id="finalBest"></div>
   <div class="mis" id="misOver"></div>
+  <button id="retryBtn" style="display:none">RETRY STAGE</button>
   <button id="againBtn">RUN AGAIN</button>
 </div>
 
@@ -130,6 +142,10 @@ function startTurn(n, dir) { if (whip) return; const e = jEntry(n); whip = { sd:
 function addTurn(n, d0, dir) { mProg("turns", 1); turns.push({ n, d0, dir }); curTheme = (curTheme + (dir < 0 ? 1 : 2)) % 3; routes.push({ d0, th: curTheme }); }   // index of the next fork, the gate in play, and the turns taken so far
 let srng = Math.random, nextSeed = null;     // the track is built from a seeded generator so two phones get the very same world
 let magnet = 0, jumpBuf = 0, bumpT = 0, toast = "", toastT = 0, nextMile = 1000;
+/* ---------- stages: every 1000 m a rest stop (solo) that saves your run, so you can take a break and continue later ---------- */
+const STAGE_LEN = 1000, CP_KEY = "raildash_cp" + (JUNC ? "3" : "");
+let stage = 1, nextStage = STAGE_LEN, stageC0 = 0, stageT0 = 0, cd = 0;
+const cpLoad = () => { try { return JSON.parse(localStorage.getItem(CP_KEY) || "null"); } catch (e) { return null; } };
 let best = 0, runs = 0;
 /* ---------- missions: finish all three to raise your permanent score multiplier ---------- */
 const MDEF = [
@@ -176,7 +192,7 @@ function mHTML() {
       return '<div class="row' + (f >= 1 ? ' done' : '') + '"><span>' + (f >= 1 ? '✔ ' : '') + d.t(m.n) + '</span><span>' + Math.floor(m.p) + '/' + m.n + '</span></div><div class="bar"><i style="width:' + (f * 100).toFixed(0) + '%"></i></div>'; }).join("") +
     '<div style="opacity:.6;font-size:12px">Complete all three to raise your multiplier for every future run.</div>';
 }
-function mShow() { for (const id of ["misStart", "misOver"]) { const e = document.getElementById(id); if (e) { e.innerHTML = mHTML(); e.parentNode.appendChild(e); } } }   // missions sit under the buttons so PLAY / CO-OP stay on screen
+function mShow() { for (const id of ["misStart", "misOver", "misRest"]) { const e = document.getElementById(id); if (e) { e.innerHTML = mHTML(); e.parentNode.appendChild(e); } } }   // missions sit under the buttons so PLAY / CO-OP stay on screen
 let camX = 0, camY = CAM_H, fogRGB = [255, 195, 113], nightAmt = 0;
 let demo = true, demoResets = 0, botT = 0;   // attract mode: the menu plays itself behind the title
 function vib(ms) { if (demo) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
@@ -291,6 +307,7 @@ function reset() {
   player = { lane: 0, prevLane: 0, x: 0, y: 0, vy: 0, sliding: 0, grounded: true, onTop: false, runPhase: 0 };
   objs = []; particles = []; shake = 0; flash = 0;
   magnet = 0; jumpBuf = 0; bumpT = 0; toast = ""; toastT = 0; nextMile = 1000;
+  stage = 1; nextStage = STAGE_LEN; stageC0 = 0; stageT0 = 0; cd = 0;
   camX = 0; camY = CAM_H;
   nextSpawnZ = 28;
   juncN = 0; juncObj = null; turns = []; routes = []; curTheme = 0; whip = null; jPast = null;
@@ -555,6 +572,7 @@ window.addEventListener("keydown", e => {
   else if (["arrowdown", "s"].includes(k)) { slide(); e.preventDefault(); }
   else if (k === "enter") {
     if (paused) setPaused(false);
+    else if (state === "rest") restGo();
     else if (state !== "play") start();
   }
   else if (k === "p" || k === "escape") { if (state === "play") setPaused(!paused); }
@@ -825,6 +843,7 @@ function update(dt) {
   const dz = speed * dt;
   dist += dz;
   score = Math.floor((Math.floor(dist) + coins * 10 + bonus) * mMult());
+  if (!demo && dist >= nextStage && !whip && !launchAir && jet <= 0 && player.grounded) stageClear();
   mProg("dist", Math.floor(dist), 1); mProg("score", score, 1); mProg("coins", coins, 1); mProg("combo", comboMult(), 1);
   if (boost > 0) { boost -= dt; if (magnet < 0.3) magnet = 0.3; }
   if (inv > 0) inv -= dt;
@@ -1030,7 +1049,7 @@ function crash() {
     document.getElementById("finalScore").textContent = MP && mp ? "Team score: " + (score + (mp.partner ? mp.partner.sc | 0 : 0)) : "Score: " + score;
     document.getElementById("finalCoins").textContent = MP && mp ? "Team coins: " + (coins + (mp.partner ? mp.partner.c | 0 : 0)) : "Coins: " + coins;
     document.getElementById("finalBest").textContent = (newBest ? "🏆 New best: " : "Best: ") + best;
-    mShow(); document.getElementById("over").classList.remove("hidden");
+    mShow(); cpButtons(); document.getElementById("over").classList.remove("hidden");
   }, 650);
 }
 
@@ -1551,6 +1570,35 @@ function shieldBreak() {
   beep(700, 0.25, "triangle", 0.08, 200); vib(40); burst(player.x, player.y + 1, 0, 22, "#6fb8ff");
   toast = "SHIELD BROKE!"; toastT = 1.1;
 }
+function stageClear() {
+  const n = stage; stage++; nextStage += STAGE_LEN; addB(250 * n);
+  if (MP && mp) { toast = "STAGE " + n + " CLEAR! +" + 250 * n; toastT = 2; return; }      // co-op keeps running: no rest stop
+  const c = coins - stageC0, t = time - stageT0; stageC0 = coins; stageT0 = time;
+  try { localStorage.setItem(CP_KEY, JSON.stringify({ stage, dist, time, coins, bonus, lives, curTheme })); } catch (e) {}
+  state = "rest"; for (let k = 0; k < 4; k++) beep(660 + k * 220, 0.15, "triangle", 0.07); vib(40);
+  document.getElementById("restH").textContent = "STAGE " + n + " CLEAR";
+  document.getElementById("restStats").innerHTML = "+" + (250 * n) + " stage bonus<br>" + c + " coins · " + Math.round(t) + " s · score " + score;
+  mShow(); document.getElementById("rest").classList.remove("hidden");
+}
+function restGo() {               // back from the rest stop: a 3-2-1 and a moment of safety
+  if (state !== "rest") return;
+  document.getElementById("rest").classList.add("hidden");
+  for (let i = objs.length - 1; i >= 0; i--) if (objs[i].z < 35 && objs[i].t !== "coin") objs.splice(i, 1);
+  state = "play"; cd = 3; inv = Math.max(inv, 3.6); last = performance.now();
+}
+function continueRun(cp) {         // start a run at a saved stage
+  start();
+  dist = cp.dist; time = cp.time; coins = cp.coins; bonus = cp.bonus; lives = cp.lives; stage = cp.stage;
+  nextStage = stage * STAGE_LEN; stageC0 = coins; stageT0 = time; nextCP = Math.ceil(dist / 500) * 500 + 500; nextMile = Math.ceil(dist / 1000) * 1000;
+  if (JUNC) { curTheme = cp.curTheme || 0; routes = curTheme ? [{ d0: 0, th: curTheme }] : []; while (juncPos(juncN) < dist + 140) juncN++; nextChase = dist + 600; }
+  objs = []; nextSpawnZ = 40; cd = 3; inv = 3.6;
+  toast = "STAGE " + stage; toastT = 1.5;
+}
+function cpButtons() {
+  const cp = !(MP && mp) && cpLoad(), cb = document.getElementById("contBtn"), rb = document.getElementById("retryBtn");
+  if (cb) { cb.style.display = cp ? "" : "none"; if (cp) cb.textContent = "CONTINUE · STAGE " + cp.stage; }
+  if (rb) { rb.style.display = cp ? "" : "none"; if (cp) rb.textContent = "RETRY STAGE " + cp.stage; }
+}
 function noteHit() { if (chase) { chase.gap -= 13; shake = Math.max(shake, 0.5); } }
 function specialTick(dt) {
   const sec = sectionAt(dist);
@@ -1633,7 +1681,14 @@ function drawExtras() {   // hearts, coin-streak multiplier and boost bar, top c
   ctx.restore();
 }
 
+function drawCD() {
+  if (!(state === "play" && cd > 0)) return;
+  const fs = Math.round(Math.min(W, 500) * 0.3);
+  ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = "900 " + fs + "px system-ui,sans-serif"; ctx.lineWidth = 8; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.fillStyle = "#fff";
+  const t = String(Math.ceil(cd)); ctx.strokeText(t, W / 2, H * 0.32); ctx.fillText(t, W / 2, H * 0.32); ctx.restore();
+}
 function drawHUD() {
+  drawCD();
   const fs = Math.round(Math.min(W, 500) * 0.075);
   ctx.font = "800 " + fs + "px system-ui,sans-serif";
   const sTxt = String(score), cTxt = String(coins);
@@ -1721,6 +1776,7 @@ function frame(now) {
   syncPauseBtn();
   if (paused) { /* frozen */ }
   else if (MP && mp && state === "play" && mp.cd > 0) { mp.cd -= dt; if (mp.cd <= 0) { toast = "GO!"; toastT = 0.9; } }
+  else if (state === "play" && cd > 0) { cd -= dt; if (cd <= 0) { toast = "GO!"; toastT = 0.9; } }
   else if (state === "play" || (state === "menu" && demo)) {
     if (state === "menu") { botThink(dt); if (time > 50) { reset(); } }
     update(dt);
@@ -1795,6 +1851,10 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) setPa
 window.addEventListener("blur", () => setPaused(true));
 document.getElementById("playBtn").addEventListener("click", start);
 document.getElementById("againBtn").addEventListener("click", () => { if (MP && mp) mpAgain(); else start(); });
+document.getElementById("restGo").addEventListener("click", e => { restGo(); e.currentTarget.blur(); });
+document.getElementById("restQuit").addEventListener("click", () => { document.getElementById("rest").classList.add("hidden"); state = "menu"; demo = true; reset(); stopMusic(); cpButtons(); document.getElementById("start").classList.remove("hidden"); });
+for (const id of ["contBtn", "retryBtn"]) document.getElementById(id).addEventListener("click", () => { const cp = cpLoad(); if (cp) continueRun(cp); });
+cpButtons();
 document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
 mShow();
 

@@ -548,6 +548,26 @@ export class Renderer3D {
     }
   }
 
+  makeHeli() {                 // security helicopter: hovers ahead of you, nose turned back, searchlight on the runner
+    const S = THREE.MeshStandardMaterial, g = new THREE.Group();
+    const body = patch(new S({ color: 0x1b2230, roughness: 0.45, metalness: 0.5 })), glass = patch(new S({ color: 0x2a6f9a, roughness: 0.1, metalness: 0.6, emissive: 0x0a3050, emissiveIntensity: 0.6 })), dark = patch(new S({ color: 0x0b0d12, roughness: 0.6 }));
+    const cab = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), body); cab.scale.set(1, 0.85, 1.5); g.add(cab);
+    const win = new THREE.Mesh(new THREE.SphereGeometry(0.85, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass); win.rotation.x = Math.PI / 2; win.position.set(0, 0.1, -1.0); win.scale.set(1, 1, 0.8); g.add(win);
+    const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.28, 3.2, 8), body); boom.rotation.x = Math.PI / 2; boom.position.set(0, 0.2, 2.6); g.add(boom);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.8, 0.5), body); fin.position.set(0, 0.55, 4.1); g.add(fin);
+    const tail = new THREE.Group(); tail.position.set(0.12, 0.45, 4.15); for (let k = 0; k < 2; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.9, 0.08), dark); b.rotation.x = k * Math.PI / 2; tail.add(b); } g.add(tail);
+    for (const x of [-0.7, 0.7]) { const sk = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.4), dark); sk.position.set(x, -1.05, 0); g.add(sk); }
+    const rotor = new THREE.Group(); rotor.position.y = 1.05; for (let k = 0; k < 2; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.04, 0.22), dark); b.rotation.y = k * Math.PI / 2; rotor.add(b); } g.add(rotor);
+    const blur = new THREE.Mesh(new THREE.CircleGeometry(3.2, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false })); blur.rotation.x = -Math.PI / 2; blur.position.y = 1.08; g.add(blur);
+    const red = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.2, 0.2), toneMapped: false })); red.position.set(-0.9, -0.2, 0); g.add(red);
+    const blue = red.clone(); blue.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.5, 3), toneMapped: false }); blue.position.x = 0.9; g.add(blue);
+    const beamG = new THREE.ConeGeometry(2.2, 12, 20, 1, true); beamG.translate(0, -6, 0); beamG.rotateX(-Math.PI / 2);
+    const beam = new THREE.Mesh(beamG, new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.92, 0.75), transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    beam.position.set(0, -0.6, -1.2); beam.scale.setScalar(1.6); this.scene.add(g); g.add(beam);
+    g.userData = { rotor, tail, beam }; g.scale.setScalar(1.45);
+    return g;
+  }
+
   makeJetpack(glow) {          // twin tanks + nozzles; with glow=true it's the floating pickup
     const S = THREE.MeshStandardMaterial, g = new THREE.Group();
     const body = patch(new S({ color: 0xd8dde4, roughness: 0.3, metalness: 0.8, emissive: glow ? 0xff5a1a : 0x000000, emissiveIntensity: glow ? 0.6 : 0 })), red = patch(new S({ color: 0xd8321e, roughness: 0.5 }));
@@ -810,7 +830,13 @@ export class Renderer3D {
       const prox = 1 - clamp(st.chase.gap / 34, 0, 1), sp = this.chaseSpot;
       sp.visible = true; sp.position.set(this.me.P.position.x + Math.sin(time * 1.7) * (1.6 - prox), 0.05, this.me.P.position.z + 1.4 - prox * 1.6); sp.scale.set(7 + prox * 5, 1, 7 + prox * 5);
       sp.material.opacity = 0.28 + prox * 0.4 + (Math.floor(time * 6) % 2) * 0.06;
-    } else if (this.chaseSpot) this.chaseSpot.visible = false;
+      if (!this.heli) this.heli = this.makeHeli();
+      const H = this.heli, hz = -(9 + clamp(st.chase.gap, 0, 34) * 0.45), sway = Math.sin(time * 0.9) * 2.2;
+      H.visible = true; H.position.set(this.me.P.position.x * 0.6 + sway, 6.6 + Math.sin(time * 1.6) * 0.35, this.me.P.position.z + hz);
+      H.rotation.set(0.18, Math.PI, Math.sin(time * 0.9 + 1) * 0.12);   // nose toward the runner, banking as it sways
+      H.userData.rotor.rotation.y = time * 38; H.userData.tail.rotation.x = time * 45;
+      H.userData.beam.lookAt(this.me.P.position.x, 0, this.me.P.position.z);
+    } else if (this.chaseSpot) { this.chaseSpot.visible = false; if (this.heli) this.heli.visible = false; }
 
     // light + shadow follow the player
     this.sunTarget.position.set(pathX, 0, pathZ - 6); this.sun.position.set(pathX - 9, 13, pathZ);

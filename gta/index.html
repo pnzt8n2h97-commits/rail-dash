@@ -346,7 +346,7 @@ function reset() {
   camX = 0; camY = CAM_H;
   nextSpawnZ = 28;
   juncN = 0; juncObj = null; turns = []; routes = []; curTheme = 0; whip = null; jPast = null;
-  chase = null; nextChase = 2300 + ((hsh(7) * 300) | 0); rushLane = 0; lastSec = null; heliT = 0; secBanner = 0; { const f = document.getElementById("chaseFx"); f && f.classList.remove("on"); }
+  chase = null; nextChase = 750 + ((hsh(7) * 200) | 0); rushLane = 0; lastSec = null; heliT = 0; secBanner = 0; { const f = document.getElementById("chaseFx"); f && f.classList.remove("on"); }
   shield = false; dbl = 0; slow = 0; jet = 0; board = 0; jetAcc = 0;
   lives = 3; inv = 0; boost = 0; streak = 0; streakT = 0; bonus = 0; nextCP = 500;
   srng = mulberry32(nextSeed != null ? nextSeed : (Math.random() * 4294967296) >>> 0); nextSeed = null;
@@ -1117,7 +1117,7 @@ function specialTick(dt) {
   if (chase) {
     chase.t += dt; chase.gap = Math.min(34, chase.gap + dt * 0.4);
     heliT -= dt; if (heliT <= 0) { heliT = 0.12 + Math.max(0, chase.gap) * 0.008; beep(70, 0.07, "square", 0.045, 55); }
-    if (chase.t >= chase.dur) { chase = null; nextChase = dist + 2200 + ((hsh(Math.floor(dist)) * 500) | 0); addB(400); toast = "ESCAPED! +400"; toastT = 2; flash = 0.5; for (let k = 0; k < 4; k++) beep(600 + k * 180, 0.14, "triangle", 0.06); }
+    if (chase.t >= chase.dur) { chase = null; nextChase = dist + 1500 + ((hsh(Math.floor(dist)) * 400) | 0); addB(400); toast = "ESCAPED! +400"; toastT = 2; flash = 0.5; for (let k = 0; k < 4; k++) beep(600 + k * 180, 0.14, "triangle", 0.06); }
   }
   if (fx) fx.classList.toggle("on", !!chase);
 }

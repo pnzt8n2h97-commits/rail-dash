@@ -173,6 +173,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
   }
 
+  console.log("Music");
+  {
+    const p = await game();
+    const n = await D(p, () => window.__dbg.musicTest()).catch(e => "error: " + e.message);
+    ok("all music tracks play without errors", n === 5, String(n));
+    ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
+  }
+
   console.log("Co-op");
   for (const relay of [false, true]) {
     const ctx = await browser.newContext({ viewport: { width: 300, height: 520 } });

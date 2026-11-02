@@ -151,6 +151,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
   }
 
+  console.log("Shop");
+  {
+    const p = await game();
+    const w0 = await D(p, () => window.__dbg.SAVE.wallet);
+    await D(p, () => { const d = window.__dbg; d.coins = 40; d.lives = 1; d.objs.push({ t: "low", lane: 0, z: 6, len: 1 }); });
+    await until(p, () => window.__dbg.state === "over", 10000);
+    const w1 = await D(p, () => window.__dbg.SAVE.wallet);
+    ok("run coins go into the wallet", w1 - w0 === 40, w0 + " -> " + w1);
+    await D(p, () => { window.__dbg.SAVE.wallet = 5000; });
+    await p.waitForSelector("#shopBtn2", { state: "visible" }); await p.click("#shopBtn2");
+    await p.click('#shopList button[data-up="magnet"]');
+    await p.click('#shopList button[data-id="o2"]'); await p.click('#shopList button[data-id="b1"]');
+    const sv = await D(p, () => window.__dbg.SAVE);
+    ok("buying a magnet upgrade", sv.up.magnet === 1 && sv.wallet === 5000 - 300 - 900 - 400, JSON.stringify({ up: sv.up, w: sv.wallet }));
+    ok("buying and wearing an outfit + board", sv.outfit === "o2" && sv.bskin === "b1");
+    await p.click("#shopBack"); await p.click("#againBtn"); await sleep(300);
+    await D(p, () => { const d = window.__dbg; d.objs.splice(0); d.nextSpawnZ = 400; d.objs.push({ t: "magnet", lane: 0, z: 6, y: 1, taken: false }); });
+    await until(p, () => window.__dbg.magnet > 0, 10000);
+    ok("upgrade makes the magnet last longer", (await D(p, () => window.__dbg.magnet)) > 7.5);
+    ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
+  }
+
   console.log("Co-op");
   for (const relay of [false, true]) {
     const ctx = await browser.newContext({ viewport: { width: 300, height: 520 } });

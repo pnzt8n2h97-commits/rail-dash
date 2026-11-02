@@ -98,7 +98,7 @@ player = """  buildPlayer(alt) {
       shoe = patch(new S({ color: 0xf4f4f2, roughness: 0.55 })), sole = patch(new S({ color: alt ? 0xe0b030 : 0xc23a2d, roughness: 0.7 })),
       band = patch(new S({ color: bandC, roughness: 0.85 })), shade = patch(new S({ color: 0x0b0b0d, roughness: 0.2, metalness: 0.4 })),
       belt = patch(new S({ color: 0x15161a, roughness: 0.6 })), gold = patch(new S({ color: 0xe6b422, roughness: 0.25, metalness: 0.9 }));
-    const P = this.player = new THREE.Group();
+    const P = this.player = new THREE.Group(); if (!alt) P.userData.skin = tank;
     this.pBody = new THREE.Group(); P.add(this.pBody);                       // whole figure (tilted for slide / fall)
     const torso = add(this.pBody, new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.3, 6, 14), tank)); torso.position.y = 1.4; torso.scale.set(1.28, 1, 0.74); torso.rotation.y = Math.PI;
     const hips = add(this.pBody, new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.08, 4, 12), pants)); hips.position.y = 1.02; hips.scale.set(1.2, 1, 0.8);

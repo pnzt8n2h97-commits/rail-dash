@@ -10,6 +10,12 @@
 <script src="lib/qrcode.js"></script>
 <script src="net.js"></script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e0622">
 <style>
   html,body{margin:0;height:100%;background:#1b1033;overflow:hidden;touch-action:none;
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
@@ -33,6 +39,17 @@
   #chaseFx{position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;transition:opacity .4s;box-shadow:inset 0 0 90px 10px rgba(255,40,60,.6);animation:siren .5s steps(1) infinite}
   #chaseFx.on{opacity:1}
   @keyframes siren{0%{box-shadow:inset 0 0 90px 10px rgba(255,40,60,.6)}50%{box-shadow:inset 0 0 90px 10px rgba(50,110,255,.6)}}
+  .shopb{margin-top:8px;font-size:17px;padding:9px 26px;background:linear-gradient(180deg,#b6ff8a,#3ccf6e);box-shadow:0 5px 0 #1e8a43,0 10px 22px rgba(60,207,110,.3)}
+  #shop{justify-content:flex-start;padding-top:28px;background:rgba(14,6,34,.97)}
+  #shop .wal{font-size:22px;font-weight:900;color:#ffd23f}
+  #shop .sec{width:calc(100% - 24px);max-width:420px;text-align:left;font-weight:900;letter-spacing:.08em;margin:14px 0 2px;opacity:.85}
+  #shop .it{display:flex;align-items:center;gap:10px;width:calc(100% - 24px);max-width:420px;padding:9px 12px;border-radius:14px;background:rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.12);margin:4px 0;text-align:left}
+  #shop .sw{width:26px;height:26px;border-radius:50%;flex:none;border:2px solid rgba(255,255,255,.6)}
+  #shop .nm{flex:1;font-size:15px;line-height:1.25}#shop .nm small{opacity:.7}
+  #shop .it button{margin:0;font-size:14px;padding:7px 14px;box-shadow:0 3px 0 #b86e00}
+  #shop .it button:disabled{opacity:.45;filter:grayscale(1)}
+  #shop .it button.on{background:#3ccf6e;box-shadow:0 3px 0 #1e8a43}
+  #shop .pips{letter-spacing:2px;color:#ffd23f}
   @media (max-height:860px){ #start small { display:none } #start p { margin:4px 0 } }
   .mis{margin:10px 0 4px;padding:10px 14px;border-radius:14px;background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.15);max-width:340px;width:calc(100% - 32px);text-align:left;font-size:14px;line-height:1.5}
   .mis .mh{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;margin-bottom:4px;letter-spacing:.04em}
@@ -79,6 +96,9 @@
   <button id="contBtn" style="display:none">CONTINUE</button>
   <button id="playBtn">PLAY</button>
   <button id="coopBtn" style="font-size:17px;padding:10px 26px;margin-top:2px">👥 CO-OP · 2 PHONES</button>
+  <button class="shopb" id="shopBtn1">SHOP</button>
+  <button class="ghost" id="installBtn" style="display:none;font-size:15px;padding:7px 20px;margin-top:8px">&#11015; INSTALL APP</button>
+  <div id="iosHint" style="display:none;font-size:13px;opacity:.75;margin-top:6px">Play it like an app: tap Share &#9099; then &ldquo;Add to Home Screen&rdquo;</div>
 </div>
 
 <div id="rest" class="overlay hidden" style="z-index:6">
@@ -88,6 +108,13 @@
   <button id="restGo">NEXT STAGE &#9654;</button>
   <button class="ghost" id="restQuit" style="font-size:16px;padding:8px 22px">SAVE &amp; QUIT</button>
   <div class="mis" id="misRest"></div>
+</div>
+
+<div id="shop" class="overlay hidden" style="z-index:7">
+  <h1 style="font-size:clamp(32px,9vw,52px)">SHOP</h1>
+  <div class="wal" id="shopWal"></div>
+  <div id="shopList" style="display:contents"></div>
+  <button class="ghost" id="shopBack" style="font-size:17px;padding:9px 30px;margin-bottom:24px">BACK</button>
 </div>
 
 <div id="pause" class="overlay hidden" style="z-index:6">
@@ -105,6 +132,8 @@
   <button id="retryBtn" style="display:none">RETRY STAGE</button>
   <button id="againBtn">RUN AGAIN</button>
   <button id="leaveBtn" style="display:none;font-size:16px;padding:8px 22px;margin-top:2px">Leave co-op</button>
+  <button class="shopb" id="shopBtn2">SHOP</button>
+  <button class="ghost" id="shareBtn" style="font-size:16px;padding:8px 24px;margin-top:8px">&#128228; SHARE SCORE</button>
 </div>
 
 <div id="coop" class="overlay hidden">
@@ -190,6 +219,60 @@ let magnet = 0, jumpBuf = 0, bumpT = 0, toast = "", toastT = 0, nextMile = 1000;
 /* ---------- stages: every 1000 m a rest stop (solo) that saves your run, so you can take a break and continue later ---------- */
 const STAGE_LEN = 1000, CP_KEY = "raildash_cp" + (JUNC ? "3" : "");
 let stage = 1, nextStage = STAGE_LEN, stageC0 = 0, stageT0 = 0, cd = 0;
+/* ---------- coin shop: coins you collect are banked; spend them on longer power-ups and new looks ---------- */
+const SHOP = {
+  up: [
+    { id: "magnet", n: "Magnet", d: "+1.5 s per level", base: 7, step: 1.5 },
+    { id: "jet", n: "Jetpack", d: "+1.5 s per level", base: 8, step: 1.5, j: 1 },
+    { id: "board", n: "Hoverboard", d: "+5 s per level", base: 25, step: 5, j: 1 },
+    { id: "boost", n: "Boost", d: "+1 s per level", base: 5.5, step: 1, j: 1 },
+  ],
+  upCost: [300, 700, 1500, 3000, 6000],
+  outfit: [
+    { id: "o0", n: "Street Orange", c: null, p: 0 }, { id: "o1", n: "Neon Lime", c: 0x8dff3a, p: 500 }, { id: "o2", n: "Hot Pink", c: 0xff3fa4, p: 900 },
+    { id: "o3", n: "Royal Purple", c: 0x7d3cff, p: 1200 }, { id: "o4", n: "Midnight", c: 0x1c2333, p: 1500 }, { id: "o5", n: "Solid Gold", c: 0xffc21a, p: 3000 },
+  ],
+  bskin: [
+    { id: "b0", n: "Neon Pink", c: 0xff4fd8, p: 0 }, { id: "b1", n: "Ice Cyan", c: 0x3de8ff, p: 400 }, { id: "b2", n: "Fire", c: 0xff6a1a, p: 900 }, { id: "b3", n: "Gold", c: 0xffd23f, p: 1800 },
+  ],
+};
+let SAVE = { wallet: 0, up: {}, own: { o0: 1, b0: 1 }, outfit: "o0", bskin: "b0" };
+try { const v = JSON.parse(localStorage.getItem("raildash_shop") || "null"); if (v) SAVE = Object.assign(SAVE, v); } catch (e) {}
+const sSave = () => { try { localStorage.setItem("raildash_shop", JSON.stringify(SAVE)); } catch (e) {} };
+const upLvl = id => SAVE.up[id] | 0;
+const upDur = id => { const u = SHOP.up.find(x => x.id === id); return u.base + u.step * upLvl(id); };
+let banked = 0;                   // coins of this run already added to the wallet
+function bank() { if (demo) return; const n = coins - banked; if (n > 0) { SAVE.wallet += n; banked = coins; sSave(); } }
+function applyLook() {
+  if (typeof r3d === "undefined" || !r3d || !r3d.setLook) return;
+  const o = SHOP.outfit.find(x => x.id === SAVE.outfit) || SHOP.outfit[0], b = SHOP.bskin.find(x => x.id === SAVE.bskin) || SHOP.bskin[0];
+  r3d.setLook({ outfit: o.c, board: b.c });
+}
+function shopRender() {
+  const el = document.getElementById("shopList"), f = n => n.toLocaleString();
+  document.getElementById("shopWal").textContent = "\u{1FA99} " + f(SAVE.wallet);
+  let h = '<div class="sec">POWER-UPS</div>';
+  for (const u of SHOP.up) {
+    if (u.j && !JUNC) continue;
+    const l = upLvl(u.id), max = l >= SHOP.upCost.length, cost = SHOP.upCost[l];
+    h += '<div class="it"><div class="nm">' + u.n + ' <span class="pips">' + "\u25cf".repeat(l) + "\u25cb".repeat(SHOP.upCost.length - l) + '</span><br><small>' + u.d + ' · now ' + upDur(u.id) + ' s</small></div>' +
+      '<button data-up="' + u.id + '"' + (max || SAVE.wallet < cost ? " disabled" : "") + '>' + (max ? "MAX" : "\u{1FA99} " + f(cost)) + '</button></div>';
+  }
+  if (JUNC) for (const [key, list, title] of [["outfit", SHOP.outfit, "OUTFITS"], ["bskin", SHOP.bskin, "HOVERBOARDS"]]) {
+    h += '<div class="sec">' + title + '</div>';
+    for (const it of list) {
+      const own = SAVE.own[it.id], on = SAVE[key] === it.id, col = it.c == null ? "#e7712a" : "#" + it.c.toString(16).padStart(6, "0");
+      h += '<div class="it"><div class="sw" style="background:' + col + '"></div><div class="nm">' + it.n + '</div><button data-k="' + key + '" data-id="' + it.id + '"' + (on ? ' class="on"' : "") + (!own && SAVE.wallet < it.p ? " disabled" : "") + '>' + (on ? "WEARING" : own ? "WEAR" : "\u{1FA99} " + f(it.p)) + '</button></div>';
+    }
+  }
+  el.innerHTML = h;
+  for (const b of el.querySelectorAll("button")) b.onclick = () => {
+    if (b.dataset.up) { const l = upLvl(b.dataset.up), c = SHOP.upCost[l]; if (c && SAVE.wallet >= c) { SAVE.wallet -= c; SAVE.up[b.dataset.up] = l + 1; beep(880, 0.15, "triangle", 0.07, 1320); } }
+    else { const k = b.dataset.k, it = SHOP[k].find(x => x.id === b.dataset.id); if (!SAVE.own[it.id]) { if (SAVE.wallet < it.p) return; SAVE.wallet -= it.p; SAVE.own[it.id] = 1; beep(880, 0.15, "triangle", 0.07, 1320); } SAVE[k] = it.id; applyLook(); }
+    sSave(); shopRender(); shopBtns();
+  };
+}
+function shopBtns() { for (const id of ["shopBtn1", "shopBtn2"]) { const b = document.getElementById(id); if (b) b.textContent = "SHOP \u00b7 \u{1FA99} " + SAVE.wallet.toLocaleString(); } }
 const cpLoad = () => { try { return JSON.parse(localStorage.getItem(CP_KEY) || "null"); } catch (e) { return null; } };
 let best = 0, runs = 0;
 /* ---------- missions: finish all three to raise your permanent score multiplier ---------- */
@@ -352,7 +435,7 @@ function reset() {
   player = { lane: 0, prevLane: 0, x: 0, y: 0, vy: 0, sliding: 0, grounded: true, onTop: false, runPhase: 0 };
   objs = []; particles = []; shake = 0; flash = 0;
   magnet = 0; jumpBuf = 0; bumpT = 0; toast = ""; toastT = 0; nextMile = 1000;
-  stage = 1; nextStage = STAGE_LEN; stageC0 = 0; stageT0 = 0; cd = 0;
+  stage = 1; nextStage = STAGE_LEN; stageC0 = 0; stageT0 = 0; cd = 0; banked = 0;
   camX = 0; camY = CAM_H;
   nextSpawnZ = 28;
   juncN = 0; juncObj = null; turns = []; routes = []; curTheme = 0; whip = null; jPast = null;
@@ -1033,7 +1116,7 @@ function update(dt) {
     } else if (o.t === "magnet" && !o.taken) {
       if (Math.abs(o.z) < 1.2 && Math.abs(o.lane * LANE_W - px) < 1.2 &&
           player.y < o.y + 1.3 && player.y + h > o.y - 0.4) {
-        o.taken = true; magnet = 7;
+        o.taken = true; magnet = upDur("magnet");
         beep(500, 0.25, "sine", 0.08, 1200);
         burst(o.lane * LANE_W, o.y, 0, 12, "#ff5d8f");
       }
@@ -1087,6 +1170,7 @@ function crash() {
   shake = 1; flash = 1;
   beep(160, 0.5, "sawtooth", 0.1, 40); vib(150);
   burst(player.x, player.y + 1, 0, 30, "#ff5d8f");
+  bank();
   const newBest = score > best;
   if (newBest) { best = score; try { localStorage.setItem("raildash_best", best); } catch (e) {} }
   runs++; try { localStorage.setItem("raildash_runs", runs); } catch (e) {}
@@ -1094,7 +1178,7 @@ function crash() {
     document.getElementById("finalScore").textContent = MP && mp ? "Team score: " + (score + (mp.partner ? mp.partner.sc | 0 : 0)) : "Score: " + score;
     document.getElementById("finalCoins").textContent = MP && mp ? "Team coins: " + (coins + (mp.partner ? mp.partner.c | 0 : 0)) : "Coins: " + coins;
     document.getElementById("finalBest").textContent = (newBest ? "🏆 New best: " : "Best: ") + best;
-    mShow(); cpButtons(); document.getElementById("over").classList.remove("hidden");
+    mShow(); cpButtons(); shopBtns(); document.getElementById("over").classList.remove("hidden");
   }, 650);
 }
 
@@ -1151,7 +1235,7 @@ function shieldBreak() {
 function stageClear() {
   const n = stage; stage++; nextStage += STAGE_LEN; addB(250 * n);
   if (MP && mp) { toast = "STAGE " + n + " CLEAR! +" + 250 * n; toastT = 2; return; }      // co-op keeps running: no rest stop
-  const c = coins - stageC0, t = time - stageT0; stageC0 = coins; stageT0 = time;
+  const c = coins - stageC0, t = time - stageT0; stageC0 = coins; stageT0 = time; bank();
   try { localStorage.setItem(CP_KEY, JSON.stringify({ stage, dist, time, coins, bonus, lives, curTheme })); } catch (e) {}
   state = "rest"; for (let k = 0; k < 4; k++) beep(660 + k * 220, 0.15, "triangle", 0.07); vib(40);
   document.getElementById("restH").textContent = "STAGE " + n + " CLEAR";
@@ -1166,7 +1250,7 @@ function restGo() {               // back from the rest stop: a 3-2-1 and a mome
 }
 function continueRun(cp) {         // start a run at a saved stage
   start();
-  dist = cp.dist; time = cp.time; coins = cp.coins; bonus = cp.bonus; lives = cp.lives; stage = cp.stage;
+  dist = cp.dist; time = cp.time; coins = cp.coins; banked = cp.coins; bonus = cp.bonus; lives = cp.lives; stage = cp.stage;
   nextStage = stage * STAGE_LEN; stageC0 = coins; stageT0 = time; nextCP = Math.ceil(dist / 500) * 500 + 500; nextMile = Math.ceil(dist / 1000) * 1000;
   if (JUNC) { curTheme = cp.curTheme || 0; routes = curTheme ? [{ d0: 0, th: curTheme }] : []; while (juncPos(juncN) < dist + 140) juncN++; nextChase = dist + 600; }
   objs = []; nextSpawnZ = 40; cd = 3; inv = 3.6;
@@ -1221,7 +1305,7 @@ function boardBreak() {
 function takeItem(t, x, y) {
   const col = { boost: "#4dffd2", heart: "#ff5d8f", shield: "#6fb8ff", double: "#ffd23f", slow: "#b78cff", jackpot: "#5dff7a", jetpack: "#ff7a2d", board: "#ff4fd8" }[t];
   burst(x, y, 0, 16, col); mProg("items", 1); if (t === "jetpack") mProg("jets", 1);
-  if (t === "boost") { boost = 5.5; flash = 0.5; toast = "BOOST!"; beep(420, 0.4, "sawtooth", 0.07, 1400); }
+  if (t === "boost") { boost = upDur("boost"); flash = 0.5; toast = "BOOST!"; beep(420, 0.4, "sawtooth", 0.07, 1400); }
   else if (t === "heart") {
     if (!(MP && mp) && lives < 3) { lives++; toast = "+1 HEART"; } else { addB(100); toast = "+100"; }
     beep(660, 0.3, "triangle", 0.08, 990);
@@ -1230,8 +1314,8 @@ function takeItem(t, x, y) {
   else if (t === "double") { dbl = 10; toast = "DOUBLE POINTS!"; beep(780, 0.3, "square", 0.05, 1170); }
   else if (t === "slow") { slow = 5; toast = "SLOW-MO"; beep(300, 0.5, "sine", 0.08, 120); }
   else if (t === "jackpot") { addB(250); flash = 0.4; toast = "JACKPOT +250"; for (let k = 0; k < 3; k++) beep(880 + k * 220, 0.15, "triangle", 0.06); }
-  else if (t === "jetpack") { jet = 8; jetAcc = 0; player.grounded = false; flash = 0.4; toast = "JETPACK!"; beep(200, 0.7, "sawtooth", 0.06, 900); }
-  else if (t === "board") { board = 25; toast = "HOVERBOARD!"; beep(520, 0.35, "sine", 0.08, 1040); }
+  else if (t === "jetpack") { jet = upDur("jet"); jetAcc = 0; player.grounded = false; flash = 0.4; toast = "JETPACK!"; beep(200, 0.7, "sawtooth", 0.06, 900); }
+  else if (t === "board") { board = upDur("board"); toast = "HOVERBOARD!"; beep(520, 0.35, "sine", 0.08, 1040); }
   toastT = 1.3; vib(25);
 }
 
@@ -1410,7 +1494,22 @@ document.getElementById("againBtn").addEventListener("click", () => { if (MP && 
 document.getElementById("restGo").addEventListener("click", e => { restGo(); e.currentTarget.blur(); });
 document.getElementById("restQuit").addEventListener("click", () => { document.getElementById("rest").classList.add("hidden"); state = "menu"; demo = true; reset(); stopMusic(); cpButtons(); document.getElementById("start").classList.remove("hidden"); });
 for (const id of ["contBtn", "retryBtn"]) document.getElementById(id).addEventListener("click", () => { const cp = cpLoad(); if (cp) continueRun(cp); });
-cpButtons();
+cpButtons(); shopBtns(); applyLook();
+/* ---------- install as an app + share your score ---------- */
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
+let installEv = null;
+const standalone = (window.matchMedia && matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches) || navigator.standalone;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; if (!standalone) document.getElementById("installBtn").style.display = ""; });
+document.getElementById("installBtn").addEventListener("click", async () => { if (!installEv) return; installEv.prompt(); try { await installEv.userChoice; } catch (e) {} installEv = null; document.getElementById("installBtn").style.display = "none"; });
+if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) document.getElementById("iosHint").style.display = "";
+document.getElementById("shareBtn").addEventListener("click", async () => {
+  const url = location.origin + location.pathname.replace(/index\.html$/, "");
+  const text = "I scored " + score.toLocaleString() + " in Rail Dash" + (stage > 1 ? " (stage " + stage + ")" : "") + "! Can you beat it?";
+  try { if (navigator.share) { await navigator.share({ title: "Rail Dash", text, url }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text + " " + url); document.getElementById("shareBtn").textContent = "\u2714 COPIED"; setTimeout(() => document.getElementById("shareBtn").innerHTML = "&#128228; SHARE SCORE", 1800); } catch (e) {}
+});
+for (const id of ["shopBtn1", "shopBtn2"]) document.getElementById(id).addEventListener("click", () => { shopRender(); document.getElementById("shop").classList.remove("hidden"); });
+document.getElementById("shopBack").addEventListener("click", () => document.getElementById("shop").classList.add("hidden"));
 document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
 mShow();
 
@@ -1478,7 +1577,7 @@ mShow();
   if (jc) { $("start").classList.add("hidden"); coopEl.classList.remove("hidden"); show("join"); inp.value = jc.toUpperCase(); joinGame(jc); }
 }
 reset();
-if (location.search.indexOf('debug') >= 0) window.__dbg = { set dist(v) { dist = v; }, get dist() { return dist; }, get objs() { return objs; }, get player() { return player; }, set speed(v) { speed = v; }, get mp() { return mp; }, get coins() { return coins; }, set coins(v) { coins = v; }, get lives() { return lives; }, set shield(v) { shield = v; }, get shield() { return shield; }, set dbl(v) { dbl = v; }, set slow(v) { slow = v; }, get boost() { return boost; }, set nextStage(v) { nextStage = v; }, get magnet() { return magnet; }, get slow() { return slow; }, get dbl() { return dbl; }, get board() { return board; }, get bonus() { return bonus; }, get chase() { return chase; }, get MS() { return MS; }, set lives(v) { lives = v; }, takeItem, set chase(v) { chase = v; }, set nextSpawnZ(v) { nextSpawnZ = v; }, set nextChase(v) { nextChase = v; }, set jet(v) { jet = v; }, get jet() { return jet; }, set board(v) { board = v; }, set boost(v) { boost = v; }, get inv() { return inv; }, get state() { return state; }, get turns() { return turns; }, get routes() { return routes; }, get whip() { return whip; }, set whip(v) { whip = v; }, jEntry, juncPos, get juncObj() { return juncObj; }, set juncN(v) { juncN = v; }, get juncN() { return juncN; }, r3d };
+if (location.search.indexOf('debug') >= 0) window.__dbg = { set dist(v) { dist = v; }, get dist() { return dist; }, get objs() { return objs; }, get player() { return player; }, set speed(v) { speed = v; }, get mp() { return mp; }, get coins() { return coins; }, set coins(v) { coins = v; }, get lives() { return lives; }, set shield(v) { shield = v; }, get shield() { return shield; }, set dbl(v) { dbl = v; }, set slow(v) { slow = v; }, get boost() { return boost; }, get SAVE() { return SAVE; }, set nextStage(v) { nextStage = v; }, get magnet() { return magnet; }, get slow() { return slow; }, get dbl() { return dbl; }, get board() { return board; }, get bonus() { return bonus; }, get chase() { return chase; }, get MS() { return MS; }, set lives(v) { lives = v; }, takeItem, set chase(v) { chase = v; }, set nextSpawnZ(v) { nextSpawnZ = v; }, set nextChase(v) { nextChase = v; }, set jet(v) { jet = v; }, get jet() { return jet; }, set board(v) { board = v; }, set boost(v) { boost = v; }, get inv() { return inv; }, get state() { return state; }, get turns() { return turns; }, get routes() { return routes; }, get whip() { return whip; }, set whip(v) { whip = v; }, jEntry, juncPos, get juncObj() { return juncObj; }, set juncN(v) { juncN = v; }, get juncN() { return juncN; }, r3d };
 requestAnimationFrame(frame);
 
 // expose for tests

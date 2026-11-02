@@ -592,11 +592,18 @@ export class Renderer3D {
       const deck = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 1.45), patch(new S({ color: 0x2a1640, roughness: 0.4, metalness: 0.3 }))); bd.add(deck);
       const rim = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.04, 1.52), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.3, 0.85).multiplyScalar(2.2), toneMapped: false })); rim.position.y = -0.04; bd.add(rim);
       const glo = new THREE.Mesh(this.glowPlane, new THREE.MeshBasicMaterial({ map: this.glowTex.white, color: new THREE.Color(1.0, 0.3, 0.85), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); glo.scale.set(1.2, 1, 1.8); glo.position.y = -0.2; bd.add(glo);
-      bd.position.y = 0.12; R.P.add(bd); R.bd = bd;
+      bd.position.y = 0.12; R.P.add(bd); R.bd = bd; R.bdRim = rim; R.bdGlo = glo;
     }
     R.jp.visible = !!jet; R.bd.visible = !!board && !jet;
+    if (R === this.me && this.look && this.look.board != null && R.bdC !== this.look.board) { R.bdC = this.look.board; R.bdRim.material.color.setHex(R.bdC).multiplyScalar(2.2); R.bdGlo.material.color.setHex(R.bdC); }
     if (jet) for (const f of R.fl) { const k = 0.8 + Math.random() * 0.5; f.scale.set(1, k, 1); }
     if (R.bd.visible) R.bd.position.y = 0.12 + Math.sin(time * 6) * 0.04;
+  }
+
+  setLook(o) {                 // shop outfit + hoverboard colours for your own runner
+    this.look = o || {};
+    const m = this.me && this.me.P.userData.skin;
+    if (m) { if (!m.userData.c0) m.userData.c0 = m.color.clone(); if (o.outfit == null) m.color.copy(m.userData.c0); else m.color.setHex(o.outfit); }
   }
 
   grabRunner() { return { P: this.player, body: this.pBody, lL: this.pLegL, lR: this.pLegR, aL: this.pArmL, aR: this.pArmR }; }
@@ -607,7 +614,7 @@ export class Renderer3D {
       skin = patch(new S({ color: 0xa8714a, roughness: 0.6 })), shoe = patch(new S({ color: 0xf1f1f1, roughness: 0.5 })),
       cap = patch(new S({ color: 0x1a1c20, roughness: 0.6, emissive: 0x00e5ff, emissiveIntensity: 0.0 })), neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(0, 0.9, 1).multiplyScalar(2.5), toneMapped: false }),
       bag = patch(new S({ color: 0x2a2f38, roughness: 0.7 }));
-    const P = this.player = new THREE.Group();
+    const P = this.player = new THREE.Group(); if (!alt) P.userData.skin = jacket;
     this.pBody = new THREE.Group(); P.add(this.pBody);                       // whole figure (tilted for slide / fall)
     const torso = add(this.pBody, new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.5, 6, 14), jacket)); torso.position.y = 1.32; torso.scale.set(1, 1, 0.8);
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.05, 0.43), neon); stripe.position.set(0, 1.18, 0); this.pBody.add(stripe);

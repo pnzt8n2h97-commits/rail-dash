@@ -926,12 +926,14 @@ function update(dt) {
       ground = Math.max(ground, ROOF * clamp(1 - (front - 0.8) / RAMP_LEN, 0, 1));
     if (front <= 0.8 && back >= -0.8) {
       // inside the train's z-range
-      if (player.y >= ROOF - ROOF_GRAB || (o.ramp && front > -0.8)) ground = Math.max(ground, ROOF);
-      if (o.launch && !o.launched && front < 0.6 && front > -1.2 && player.grounded && player.y >= ROOF - 0.15 && jet <= 0) {
+      const onRoof = player.y >= ROOF - ROOF_GRAB || (o.ramp && front > -0.8);
+      if (onRoof) ground = Math.max(ground, ROOF);
+      if (onRoof && o.launch && !o.launched && front < 0.6 && front > -1.2 && player.grounded && player.y >= ROOF - 0.15 && jet <= 0) {
         o.launched = true; launchAir = true; player.vy = 25; player.y = ROOF + 0.06; player.grounded = false; player.sliding = 0; flash = 0.35; shake = 0.3;
         toast = "LAUNCH!"; toastT = 1; beep(260, 0.5, "sawtooth", 0.07, 1300); vib(25); burst(px, ROOF, 0, 16, "#ff6ad5");
         for (let i = 1; i <= 9; i++) { const t = i * 0.12; objs.push({ t: "coin", lane: player.lane, z: speed * t, y: ROOF + 25 * t + 0.5 * GRAVITY * t * t + 0.4, taken: false, c: 3 }); }
       }
+      if (onRoof) { /* standing on (or running up to) the roof: safe */ }
       else if (front < -0.6 && bumpT > 0) { /* still recovering from a bump */ }
       else if (front < -0.6 && player.lane !== player.prevLane) {
         // clipped the side of a train while changing lanes: bounce back instead of dying

@@ -164,7 +164,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await p.click('#shopList button[data-up="magnet"]');
     await p.click('#shopList button[data-id="o2"]'); await p.click('#shopList button[data-id="b1"]');
     const sv = await D(p, () => window.__dbg.SAVE);
-    ok("buying a magnet upgrade", sv.up.magnet === 1 && sv.wallet === 5000 - 300 - 900 - 400, JSON.stringify({ up: sv.up, w: sv.wallet }));
+    ok("buying a magnet upgrade", sv.up.magnet === 1 && sv.wallet === 5000 - 150 - 450 - 200, JSON.stringify({ up: sv.up, w: sv.wallet }));
     ok("buying and wearing an outfit + board", sv.outfit === "o2" && sv.bskin === "b1");
     await p.click("#shopBack"); await p.click("#againBtn"); await sleep(300);
     await D(p, () => { const d = window.__dbg; d.objs.splice(0); d.nextSpawnZ = 400; d.objs.push({ t: "magnet", lane: 0, z: 6, y: 1, taken: false }); });

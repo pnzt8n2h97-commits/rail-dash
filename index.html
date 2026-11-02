@@ -186,13 +186,13 @@ const SHOP = {
     { id: "board", n: "Hoverboard", d: "+5 s per level", base: 25, step: 5, j: 1 },
     { id: "boost", n: "Boost", d: "+1 s per level", base: 5.5, step: 1, j: 1 },
   ],
-  upCost: [300, 700, 1500, 3000, 6000],
+  upCost: [150, 350, 750, 1500, 3000],
   outfit: [
-    { id: "o0", n: "Street Orange", c: null, p: 0 }, { id: "o1", n: "Neon Lime", c: 0x8dff3a, p: 500 }, { id: "o2", n: "Hot Pink", c: 0xff3fa4, p: 900 },
-    { id: "o3", n: "Royal Purple", c: 0x7d3cff, p: 1200 }, { id: "o4", n: "Midnight", c: 0x1c2333, p: 1500 }, { id: "o5", n: "Solid Gold", c: 0xffc21a, p: 3000 },
+    { id: "o0", n: "Street Orange", c: null, p: 0 }, { id: "o1", n: "Neon Lime", c: 0x8dff3a, p: 250 }, { id: "o2", n: "Hot Pink", c: 0xff3fa4, p: 450 },
+    { id: "o3", n: "Royal Purple", c: 0x7d3cff, p: 600 }, { id: "o4", n: "Midnight", c: 0x1c2333, p: 750 }, { id: "o5", n: "Solid Gold", c: 0xffc21a, p: 1500 },
   ],
   bskin: [
-    { id: "b0", n: "Neon Pink", c: 0xff4fd8, p: 0 }, { id: "b1", n: "Ice Cyan", c: 0x3de8ff, p: 400 }, { id: "b2", n: "Fire", c: 0xff6a1a, p: 900 }, { id: "b3", n: "Gold", c: 0xffd23f, p: 1800 },
+    { id: "b0", n: "Neon Pink", c: 0xff4fd8, p: 0 }, { id: "b1", n: "Ice Cyan", c: 0x3de8ff, p: 200 }, { id: "b2", n: "Fire", c: 0xff6a1a, p: 450 }, { id: "b3", n: "Gold", c: 0xffd23f, p: 900 },
   ],
 };
 let SAVE = { wallet: 0, up: {}, own: { o0: 1, b0: 1 }, outfit: "o0", bskin: "b0" };
@@ -201,7 +201,7 @@ const sSave = () => { try { localStorage.setItem("raildash_shop", JSON.stringify
 const upLvl = id => SAVE.up[id] | 0;
 const upDur = id => { const u = SHOP.up.find(x => x.id === id); return u.base + u.step * upLvl(id); };
 let banked = 0;                   // coins of this run already added to the wallet
-function bank() { if (demo) return; const n = coins - banked; if (n > 0) { SAVE.wallet += n; banked = coins; sSave(); } }
+function bank() { if (demo) return 0; const n = coins - banked; if (n > 0) { SAVE.wallet += n; banked = coins; sSave(); return n; } return 0; }
 function applyLook() {
   if (typeof r3d === "undefined" || !r3d || !r3d.setLook) return;
   const o = SHOP.outfit.find(x => x.id === SAVE.outfit) || SHOP.outfit[0], b = SHOP.bskin.find(x => x.id === SAVE.bskin) || SHOP.bskin[0];
@@ -1183,13 +1183,13 @@ function crash() {
   shake = 1; flash = 1;
   beep(160, 0.5, "sawtooth", 0.1, 40); vib(150);
   burst(player.x, player.y + 1, 0, 30, "#ff5d8f");
-  bank();
+  const banked_n = bank();
   const newBest = score > best;
   if (newBest) { best = score; try { localStorage.setItem("raildash_best", best); } catch (e) {} }
   runs++; try { localStorage.setItem("raildash_runs", runs); } catch (e) {}
   setTimeout(() => {
     document.getElementById("finalScore").textContent = MP && mp ? "Team score: " + (score + (mp.partner ? mp.partner.sc | 0 : 0)) : "Score: " + score;
-    document.getElementById("finalCoins").textContent = MP && mp ? "Team coins: " + (coins + (mp.partner ? mp.partner.c | 0 : 0)) : "Coins: " + coins;
+    document.getElementById("finalCoins").textContent = MP && mp ? "Team coins: " + (coins + (mp.partner ? mp.partner.c | 0 : 0)) : "Coins: " + coins + " \u00b7 +" + banked_n + " to your wallet (\u{1FA99} " + SAVE.wallet.toLocaleString() + ")";
     document.getElementById("finalBest").textContent = (newBest ? "🏆 New best: " : "Best: ") + best;
     mShow(); cpButtons(); shopBtns(); document.getElementById("over").classList.remove("hidden");
   }, 650);
@@ -1719,7 +1719,7 @@ function stageClear() {
   try { localStorage.setItem(CP_KEY, JSON.stringify({ stage, dist, time, coins, bonus, lives, curTheme })); } catch (e) {}
   state = "rest"; for (let k = 0; k < 4; k++) beep(660 + k * 220, 0.15, "triangle", 0.07); vib(40);
   document.getElementById("restH").textContent = "STAGE " + n + " CLEAR";
-  document.getElementById("restStats").innerHTML = "+" + (250 * n) + " stage bonus<br>" + c + " coins · " + Math.round(t) + " s · score " + score;
+  document.getElementById("restStats").innerHTML = "+" + (250 * n) + " stage bonus<br>" + c + " coins · " + Math.round(t) + " s · score " + score + "<br>\u{1FA99} wallet " + SAVE.wallet.toLocaleString();
   mShow(); shopBtns(); document.getElementById("rest").classList.remove("hidden");
 }
 function restGo() {               // back from the rest stop: a 3-2-1 and a moment of safety
@@ -1843,6 +1843,9 @@ function drawHUD() {
   pill(W - 12 - cwid, 12, cwid, ph);
   ctx.textAlign = "right"; ctx.fillStyle = "#ffd23f";
   ctx.fillText(cTxt, W - 27, 12 + ph / 2 + 1);
+  ctx.font = "700 " + Math.round(fs * 0.38) + "px system-ui,sans-serif"; ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.textBaseline = "top";
+  ctx.textAlign = "left"; ctx.fillText("SCORE", 16, 12 + ph + 3); ctx.textAlign = "right"; ctx.fillText("COINS \u2192 SHOP", W - 16, 12 + ph + 3);
+  ctx.font = "800 " + fs + "px system-ui,sans-serif"; ctx.textBaseline = "middle";
   // coin icon
   const ix = W - 12 - cwid + 6 + fs * 0.45, iy = 12 + ph / 2;
   ctx.fillStyle = "#c98200"; ctx.beginPath(); ctx.arc(ix, iy, fs * 0.4, 0, 7); ctx.fill();

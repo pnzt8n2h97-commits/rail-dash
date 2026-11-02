@@ -160,7 +160,7 @@ const RAMP_LEN = 5;            // ramp in front of some trains: just run up it o
 let state = "menu"; // menu | play | over
 let speed, dist, score, coins, time;
 let player, objs, nextSpawnZ, shake, particles, flash;
-let shield = false, dbl = 0, slow = 0, jet = 0, board = 0, jetAcc = 0;   // jetpack flight and hoverboard timers                    // shield bubble, double-points and slow-mo timers
+let shield = false, dbl = 0, slow = 0, jet = 0, board = 0, jetAcc = 0, launchAir = false;   // jetpack flight and hoverboard timers                    // shield bubble, double-points and slow-mo timers
 const ITEM = { boost: 1, heart: 1, shield: 1, double: 1, slow: 1, jackpot: 1, jetpack: 1, board: 1 };   // special pickups (3D builds only)
 function addB(n) { bonus += dbl > 0 ? n * 2 : n; }
 let lives = 3, inv = 0, boost = 0, streak = 0, streakT = 0, bonus = 0, nextCP = 500;   // hearts, brief invulnerability, boost power-up, coin streak, bonus points, next checkpoint
@@ -340,7 +340,7 @@ function reset() {
   nextSpawnZ = 28;
   juncN = 0; juncObj = null; turns = []; routes = []; curTheme = 0; whip = null; jPast = null;
   chase = null; nextChase = 750 + ((hsh(7) * 200) | 0); rushLane = 0; lastSec = null; heliT = 0; secBanner = 0; { const f = document.getElementById("chaseFx"); f && f.classList.remove("on"); }
-  shield = false; dbl = 0; slow = 0; jet = 0; board = 0; jetAcc = 0;
+  shield = false; dbl = 0; slow = 0; jet = 0; board = 0; jetAcc = 0; launchAir = false;
   lives = 3; inv = 0; boost = 0; streak = 0; streakT = 0; bonus = 0; nextCP = 500;
   srng = mulberry32(nextSeed != null ? nextSeed : (Math.random() * 4294967296) >>> 0); nextSeed = null;
 }
@@ -921,7 +921,7 @@ function update(dt) {
       // inside the train's z-range
       if (player.y >= ROOF - ROOF_GRAB || (o.ramp && front > -0.8)) ground = Math.max(ground, ROOF);
       if (o.launch && !o.launched && front < 0.6 && player.grounded && player.y >= ROOF - 0.15 && jet <= 0) {
-        o.launched = true; player.vy = 25; player.y = ROOF + 0.06; player.grounded = false; player.sliding = 0; flash = 0.35; shake = 0.3;
+        o.launched = true; launchAir = true; player.vy = 25; player.y = ROOF + 0.06; player.grounded = false; player.sliding = 0; flash = 0.35; shake = 0.3;
         toast = "LAUNCH!"; toastT = 1; beep(260, 0.5, "sawtooth", 0.07, 1300); vib(25); burst(px, ROOF, 0, 16, "#ff6ad5");
         for (let i = 1; i <= 9; i++) { const t = i * 0.12; objs.push({ t: "coin", lane: player.lane, z: speed * t, y: ROOF + 25 * t + 0.5 * GRAVITY * t * t + 0.4, taken: false, c: 3 }); }
       }
@@ -937,6 +937,7 @@ function update(dt) {
   }
   if (dead && player.vy <= 0 && player.y >= ROOF - ROOF_GRAB) { dead = false; ground = ROOF; }
   if (jet > 0) dead = false;
+  if (launchAir) { dead = false; if (player.grounded && player.vy <= 0) { launchAir = false; inv = Math.max(inv, 0.7); if (MP && mp) mp.inv = Math.max(mp.inv, 0.7); } }   // a launch is a free flight: no hits until you land, then a short grace
   if (player.y <= ground) {
     if (!player.grounded && player.vy < -10) burst(player.x, ground, 0, 5, "#ffe9a8");
     if (!player.onTop && ground >= ROOF - 0.01) {          // first touch of a roof: little reward ping
@@ -1031,6 +1032,7 @@ function update(dt) {
       }
     }
   }
+  if (launchAir) dead = false;
   if (chase && chase.gap <= 0 && inv <= 0 && boost <= 0 && jet <= 0 && !dead) { dead = true; chase.gap = 16; flash = 0.6; toast = "CAUGHT!"; toastT = 1; }
   if (MP && mp) {
     if (mp.inv > 0) mp.inv -= dt;

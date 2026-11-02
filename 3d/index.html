@@ -920,7 +920,7 @@ function update(dt) {
     if (front <= 0.8 && back >= -0.8) {
       // inside the train's z-range
       if (player.y >= ROOF - ROOF_GRAB || (o.ramp && front > -0.8)) ground = Math.max(ground, ROOF);
-      if (o.launch && !o.launched && front < 0.6 && player.grounded && player.y >= ROOF - 0.15 && jet <= 0) {
+      if (o.launch && !o.launched && front < 0.6 && front > -1.2 && player.grounded && player.y >= ROOF - 0.15 && jet <= 0) {
         o.launched = true; launchAir = true; player.vy = 25; player.y = ROOF + 0.06; player.grounded = false; player.sliding = 0; flash = 0.35; shake = 0.3;
         toast = "LAUNCH!"; toastT = 1; beep(260, 0.5, "sawtooth", 0.07, 1300); vib(25); burst(px, ROOF, 0, 16, "#ff6ad5");
         for (let i = 1; i <= 9; i++) { const t = i * 0.12; objs.push({ t: "coin", lane: player.lane, z: speed * t, y: ROOF + 25 * t + 0.5 * GRAVITY * t * t + 0.4, taken: false, c: 3 }); }
@@ -956,7 +956,8 @@ function update(dt) {
   for (const o of objs) o.z -= dz;
   if (JUNC) for (const o of objs) if (o.mv) {
     o.z -= o.mv * dt;
-    if (o.sw !== undefined && o.z < o.swAt) { const tx = o.sw * LANE_W, st = LANE_W * dt / 0.55; o.lx += Math.max(-st, Math.min(st, tx - o.lx)); if (o.lx === tx) o.lane = o.sw; }
+    const riding = player.y >= ROOF - 0.3 && o.z < 0.8 && o.z + o.len > -0.8 && Math.abs(trX(o) - player.x) < LANE_W * 0.6;
+    if (o.sw !== undefined && o.z < o.swAt && !riding) { const tx = o.sw * LANE_W, st = LANE_W * dt / 0.55; o.lx += Math.max(-st, Math.min(st, tx - o.lx)); if (o.lx === tx) o.lane = o.sw; }
   }
   nextSpawnZ -= dz;
   while (nextSpawnZ < DRAW_DIST + 20) spawnRow();

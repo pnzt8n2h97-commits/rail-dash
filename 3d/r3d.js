@@ -360,6 +360,7 @@ export class Renderer3D {
     const chev = texChevron(); chev.repeat.set(1, 1);
     M.ramp = patch(new S({ map: chev, roughness: 0.55, metalness: 0.2 }), " fuv = vec2(pp.x / 1.3, pp.z / 1.3);");
     M.rampSide = patch(new S({ color: 0xc99700, roughness: 0.6 }));
+    M.rampL = patch(new S({ map: chev, color: 0xff6ad5, emissive: 0xff2fb0, emissiveIntensity: 0.55, roughness: 0.45, metalness: 0.2 }), " fuv = vec2(pp.x / 1.3, pp.z / 1.3);");
     M.lowBar = patch(new S({ map: texStripes("#ff3d7f", "#fff4f6"), roughness: 0.55, emissive: 0xff2d6a, emissiveIntensity: 0.12 }), " fuv = vec2(pp.x, pp.y) / 0.9;");
     M.highBar = patch(new S({ map: texStripes("#f5c400", "#16140c"), roughness: 0.5 }), " fuv = vec2(pp.x, pp.y) / 0.8;");
     M.coin = patch(new S({ color: 0xffffff, metalness: 0.5, roughness: 0.3, emissive: 0x3a3a3a, emissiveIntensity: 0.9 }));
@@ -942,9 +943,13 @@ export class Renderer3D {
     const beam = new THREE.Mesh(bg, M.beam); beam.position.set(0, 0.04, 4.6); beam.renderOrder = 2; g.add(beam); g.userData.beam = beam; beam.userData.own = true;
     if (o.ramp) {
       const r = new THREE.Mesh(this.geo.ramp, [M.rampSide, M.ramp]); // extrude groups: 0 = caps, 1 = sides
-      r.position.set(0, 0, 0); r.castShadow = true; r.receiveShadow = true; r.material = M.ramp; g.add(r);
-      const lip = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.85, 0.2).multiplyScalar(2.2), toneMapped: false }));
+      r.position.set(0, 0, 0); r.castShadow = true; r.receiveShadow = true; r.material = o.launch ? M.rampL : M.ramp; g.add(r);
+      const lip = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: (o.launch ? new THREE.Color(1, 0.25, 0.85) : new THREE.Color(1, 0.85, 0.2)).multiplyScalar(2.2), toneMapped: false }));
       lip.scale.set(1.9, 0.07, 0.12); lip.position.set(0, ROOF + 0.04, 0.12); g.add(lip);
+      if (o.launch) {   // launch ramp: a glowing kicker on the roof edge
+        const kick = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.3, 0.9).multiplyScalar(2.6), toneMapped: false }));
+        kick.scale.set(1.9, 0.45, 0.9); kick.position.set(0, ROOF + 0.12, -0.2); kick.rotation.x = -0.45; g.add(kick);
+      }
       beam.visible = false;
     }
     return g;

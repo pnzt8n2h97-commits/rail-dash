@@ -264,7 +264,7 @@ function patch(mat, uvCode) {
 const TURN_LEN = 170, TURN_K = 0.0046, TURN_YAW = 0.22;
 const smooth = x => x * x * (3 - 2 * x);
 const turnShape = f => f < 0.3 ? smooth(f / 0.3) : f < 0.55 ? 1 : smooth((1 - f) / 0.45);
-const THEMES = [{ tint: 0xffffff, hMul: 1, signP: 0.62 }, { tint: 0xb8a0ff, hMul: 1.1, signP: 1.0 }, { tint: 0xffe2bd, hMul: 0.45, signP: 0.4 }];   // downtown, neon strip, harbor
+const THEMES = [{ tint: 0xffffff, hMul: 1, signP: 0.62 }, { tint: 0xb8a0ff, hMul: 1.1, signP: 1.0 }, { tint: 0xffe2bd, hMul: 0.45, signP: 0.4 }, { tint: 0xfff0dc, hMul: 0.17, signP: 0.55 }];   // downtown, neon strip, harbor, boardwalk (low beach shops on one side, sand + sea on the other)
 function themeAt(d, routes) { let th = 0; if (routes) for (const r of routes) if (r.d0 <= d) th = r.th; return th; }
 function curveAt(d) {
   const hg = Math.floor(d / 560), hf = (d - hg * 560) / 560, hb = Math.sin(Math.PI * clamp((hf - 0.1) / 0.75, 0, 1)) ** 2;
@@ -316,6 +316,50 @@ void main(){
   gl_FragColor = vec4(col, 1.0);
 }`;
 
+
+// ---- boardwalk / beach scenery: a few vertex-coloured merged meshes per street piece (cheap on phones) ----
+function mergeV(parts) {                  // [{g: geometry, col: hex, m: Matrix4}] -> one geometry with vertex colours
+  const P = [], N = [], C = [], c = new THREE.Color();
+  for (const { g, col, m } of parts) {
+    const gg = g.index ? g.toNonIndexed() : g.clone(); if (m) gg.applyMatrix4(m);
+    const pa = gg.attributes.position.array, na = gg.attributes.normal.array; c.setHex(col);
+    for (let i = 0; i < pa.length; i++) { P.push(pa[i]); N.push(na[i]); }
+    for (let i = 0; i < pa.length / 3; i++) C.push(c.r, c.g, c.b);
+  }
+  const o = new THREE.BufferGeometry();
+  o.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); o.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3)); o.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
+  return o;
+}
+function texWood() {
+  const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"); let sd0 = 41; const r = () => { sd0 = (sd0 * 16807) % 2147483647; return sd0 / 2147483647; };
+  for (let i = 0; i < 8; i++) { const l = 118 + r() * 40; g.fillStyle = "rgb(" + (l * 0.78 | 0) + "," + (l * 0.55 | 0) + "," + (l * 0.33 | 0) + ")"; g.fillRect(i * 16, 0, 16, 128);
+    g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(i * 16, 0, 1.5, 128); g.fillStyle = "rgba(60,30,10,.18)"; for (let k = 0; k < 5; k++) g.fillRect(i * 16 + 2 + r() * 10, r() * 128, 1, 10 + r() * 30);
+    for (let k = 0; k < 2; k++) { g.fillStyle = "rgba(0,0,0,.4)"; g.fillRect(i * 16, ((i * 37 + k * 64 + r() * 20) % 128) | 0, 16, 1.5); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+}
+function beachGeos() {
+  const M4 = THREE.Matrix4, mk = (x, y, z, ry = 0, rx = 0, sc = 1) => new M4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0)), new THREE.Vector3(sc, sc, sc));
+  const palm = []; { const tk = new THREE.CylinderGeometry(0.15, 0.27, 6.2, 6, 4); tk.translate(0, 3.1, 0);
+    const tp = tk.attributes.position; for (let v = 0; v < tp.count; v++) { const t = tp.getY(v) / 6.2; tp.setX(v, tp.getX(v) + t * t * 0.8); }
+    tk.computeVertexNormals(); palm.push({ g: tk, col: 0x86683f });
+    for (let i = 0; i < 7; i++) { const f = new THREE.PlaneGeometry(1.0, 3.6, 1, 4); f.translate(0, 1.8, 0); const q = f.attributes.position;
+      for (let v = 0; v < q.count; v++) { const t = Math.max(0, q.getY(v) / 3.6); q.setZ(v, -t * t * 1.6); q.setX(v, q.getX(v) * (1 - t * 0.55)); }
+      f.computeVertexNormals(); f.rotateX(-0.5 - (i % 3) * 0.2); f.rotateY(i * 2.399); f.translate(0.8, 6.15, 0); palm.push({ g: f, col: i % 2 ? 0x2f8f3c : 0x45a84a }); } }
+  const umb = [0xff4f5e, 0x2fa7ff, 0xffd23f, 0x37d6a0].map(c => { const pole = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 5); pole.translate(0, 1.2, 0);
+    const top = new THREE.ConeGeometry(1.45, 0.6, 10); top.translate(0, 2.6, 0); const cap = new THREE.ConeGeometry(0.5, 0.25, 8); cap.translate(0, 2.78, 0);
+    const towel = new THREE.PlaneGeometry(0.9, 1.9); towel.rotateX(-Math.PI / 2); towel.translate(1.3, 0.04, 0.3);
+    return mergeV([{ g: pole, col: 0xe8e8e8 }, { g: top, col: c }, { g: cap, col: 0xffffff }, { g: towel, col: c }]); });
+  const tower = []; { const bx = (w, h, d, x, y, z, col) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y, z); tower.push({ g: b, col }); };
+    for (const x of [-0.75, 0.75]) for (const z of [-0.75, 0.75]) bx(0.12, 1.9, 0.12, x, 0.95, z, 0xe9e4da);
+    bx(2.0, 0.12, 2.0, 0, 1.9, 0, 0xe9e4da); bx(1.5, 1.2, 1.5, 0, 2.56, 0, 0xffffff); bx(1.54, 0.3, 1.54, 0, 2.3, 0, 0xe03b34); bx(2.2, 0.14, 2.2, 0, 3.25, 0, 0xe03b34); bx(0.14, 1.3, 1.9, 0.9, 0.7, 0, 0xd8d2c4); }
+  // ground strip across the street piece: sand -> wet sand -> foam -> shallows -> deep water (x runs away from the street)
+  const stops = [[6, 0xe9d6a4, 0.05], [16, 0xe4cd96, 0.05], [30, 0xd2b983, 0.03], [34, 0xb7a276, 0.0], [35.5, 0xf6fdff, 0.02], [38, 0x86e6e2, -0.06], [52, 0x35b9cf, -0.08], [95, 0x1b86b2, -0.1], [210, 0x0f5f8c, -0.1]];
+  const gp = [], gn = [], gc = [], gi = [], c = new THREE.Color();
+  stops.forEach(([x, col, y], i) => { c.setHex(col); for (const z of [-SP / 2, SP / 2]) { gp.push(x, y, z); gn.push(0, 1, 0); gc.push(c.r, c.g, c.b); } if (i) { const a = (i - 1) * 2; gi.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } });
+  const ground = new THREE.BufferGeometry(); ground.setAttribute("position", new THREE.Float32BufferAttribute(gp, 3)); ground.setAttribute("normal", new THREE.Float32BufferAttribute(gn, 3)); ground.setAttribute("color", new THREE.Float32BufferAttribute(gc, 3)); ground.setIndex(gi);
+  return { palm: mergeV(palm), umb, tower: mergeV(tower), ground };
+}
+
 export class Renderer3D {
   constructor(canvas) {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" });
@@ -351,7 +395,7 @@ export class Renderer3D {
     M.yellow = patch(new S({ color: 0xf2c200, roughness: 0.6 }));
     M.lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.8, 0.5).multiplyScalar(3), toneMapped: false });
     M.facade = [0, 1, 2].map(k => patch(new S({ map: texFacade(k, false), emissiveMap: texFacade(k, true), emissive: 0xffffff, emissiveIntensity: 0.3, roughness: k === 2 ? 0.25 : 0.85, metalness: k === 2 ? 0.4 : 0 }), UV_FACADE));
-    M.facadeT = [1, 2].map(th => M.facade.map((f, k) => patch(new S({ map: f.map, emissiveMap: f.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.3, color: THEMES[th].tint, roughness: f.roughness, metalness: f.metalness }), UV_FACADE)));
+    M.facadeT = [1, 2, 3].map(th => M.facade.map((f, k) => patch(new S({ map: f.map, emissiveMap: f.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.3, color: THEMES[th].tint, roughness: f.roughness, metalness: f.metalness }), UV_FACADE)));
     M.facadeAll = [...M.facade, ...M.facadeT.flat()];
     M.trainSide = HUES.map(h => patch(new S({ map: texTrainSide(h, false), emissiveMap: texTrainSide(h, true), emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.42, metalness: 0.55 }), UV_TRAIN));
     M.trainFront = HUES.map(h => patch(new S({ map: texTrainFront(h, false), emissiveMap: texTrainFront(h, true), emissive: 0xffffff, emissiveIntensity: 2.2, roughness: 0.4, metalness: 0.5 })));
@@ -468,6 +512,12 @@ export class Renderer3D {
     }
     const rafter = new THREE.Mesh(box, M.steel); rafter.scale.set(9.4, 0.28, 0.36); rafter.position.set(0, 5.5, 0); rafter.castShadow = false; g.add(rafter); s.rafter = rafter;
     const hang = new THREE.Mesh(box, M.lamp); hang.scale.set(1.8, 0.07, 0.07); hang.position.set(0, 5.28, 0); g.add(hang); s.hang = hang;
+    // boardwalk theme extras (hidden unless this piece is in the beach district)
+    const bg = this.bg, bch = new THREE.Group(); bch.visible = false; g.add(bch); s.bch = bch;
+    s.bSea = new THREE.Mesh(bg.ground, M.bGround); s.bSea.position.x = 0; bch.add(s.bSea);
+    s.bPalm = [0, 1].map(() => { const m = new THREE.Mesh(bg.palm, M.bProp); m.castShadow = false; bch.add(m); return m; });
+    s.bUmb = [0, 1, 2].map(() => { const m = new THREE.Mesh(bg.umb[0], M.bProp); bch.add(m); return m; });
+    s.bTower = new THREE.Mesh(bg.tower, M.bProp); bch.add(s.bTower);
     return s;
   }
 
@@ -495,9 +545,12 @@ export class Renderer3D {
     const wall = new THREE.PlaneGeometry(SP, 0.62);
     { const uv = wall.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * 0.08); }
     this.slotGeo = { box, plane1, pg, plat, wall };
+    this.bg = beachGeos();
     const S = THREE.MeshStandardMaterial, M = this.mats;
     const cl = (src) => { const m = patch(new S({ map: src.map.clone(), bumpMap: src.bumpMap ? src.bumpMap.clone() : null, bumpScale: src.bumpScale, roughness: src.roughness })); m.map.repeat.set(1, 1); m.map.needsUpdate = true; if (m.bumpMap) { m.bumpMap.repeat.set(1, 1); m.bumpMap.needsUpdate = true; } return m; };
     M.platTop2 = cl(M.platTop); M.platWall2 = cl(M.platWall);
+    M.wood = patch(new S({ map: texWood(), roughness: 0.82 })); M.wood.map.repeat.set(1, 1);
+    M.bGround = patch(new S({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })); M.bProp = patch(new S({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
     const bal = cl(M.ballast); bal.map.repeat.set(1, ARM_LEN / 3.4); bal.bumpMap.repeat.copy(bal.map.repeat);
     this.armMats = { ground: bal };
     for (let i = 0; i < NSLOT; i++) this.slots.push(this.makeSlot(sc));
@@ -521,18 +574,21 @@ export class Renderer3D {
     s.k = k; const M = this.mats, rows = [[7.9, 0], [19, 1]], th = thOv !== undefined ? thOv : themeAt(k * SP + SP / 2, this.routes), T = THEMES[th];
     if (thOv === undefined && this.isPlaza(k)) {            // the intersection itself: open ground, cross streets run off both sides
       s.blds.forEach(b => b.visible = false); s.signs.forEach(x => x.visible = false); s.pillars.forEach(x => x.visible = false);
-      if (s.palms) s.palms.forEach(x => x.visible = false); s.rafter.visible = s.hang.visible = false; s.sides.forEach(x => x.visible = false); return;
+      if (s.palms) s.palms.forEach(x => x.visible = false); s.rafter.visible = s.hang.visible = false; s.sides.forEach(x => x.visible = false); if (s.bch) s.bch.visible = false; return;
     }
     s.blds.forEach(b => b.visible = true); s.pillars.forEach(x => x.visible = true); s.sides.forEach(x => x.visible = true);
     s.rafter.visible = s.hang.visible = (k % 2 === 0);
     let bi = 0;
+    const beach = th === 3;
+    s.sides[0].material = s.sides[4].material = beach ? M.wood : M.platTop2;       // boardwalk planks
+    s.sides[3].material = s.sides[7].material = M.dark; s.sides[7].visible = !beach;                // open to the sea on the right
     for (const sd of [-1, 1]) {
       for (const [inner, row] of rows) {
         const b = s.blds[bi++], id = (k + th * 7919) * 4 + (sd > 0 ? 1 : 0) + row * 2;
         const w = 9 + hash(id * 3 + 1) * 6, h = ((row ? 28 : 15) + hash(id * 5 + 2) * (row ? 40 : 30)) * T.hMul, d = SP - 1.2 - hash(id * 7 + 3) * 1.6;
         b.scale.set(w, h, d); b.position.set(sd * (inner + w / 2 + hash(id * 11) * 1.2), h / 2, 0);
         b.material = (th ? M.facadeT[th - 1] : M.facade)[(hash(id * 13 + 7) * 3) | 0];
-        b.userData.id = id;
+        b.userData.id = id; if (beach && sd > 0) b.visible = false;
       }
       const sg = s.signs[sd > 0 ? 1 : 0], sid = (k + th * 7919) * 2 + (sd > 0 ? 1 : 0);
       if (hash(sid * 11 + 5) < T.signP) {
@@ -546,7 +602,18 @@ export class Renderer3D {
         // the sign sits on the inner wall of the first building row
         face.position.x = sd * (7.9 + face.scale.x / 2);
       } else sg.visible = false;
+      if (beach && sd > 0) sg.visible = false;
     }
+    s.bch.visible = beach; if (beach) this.configBeach(s, k);
+  }
+
+  configBeach(s, k) {          // sand, sea and beach props on the right; palms along the boardwalk on the left
+    const h = n => hash(k * 131 + n);
+    s.rafter.visible = s.hang.visible = false;
+    s.bPalm[0].position.set(-6.7, 0.62, (h(1) - 0.5) * 10); s.bPalm[0].rotation.y = h(2) * 6.28; s.bPalm[0].scale.setScalar(0.8 + h(3) * 0.35); s.bPalm[0].visible = h(4) < 0.7;
+    s.bPalm[1].position.set(10 + h(5) * 9, 0.05, (h(6) - 0.5) * 11); s.bPalm[1].rotation.y = h(7) * 6.28; s.bPalm[1].scale.setScalar(0.9 + h(8) * 0.4); s.bPalm[1].visible = h(9) < 0.6;
+    s.bUmb.forEach((u, i) => { u.geometry = this.bg.umb[(h(20 + i) * 4) | 0]; u.position.set(11 + h(30 + i) * 17, 0.05, (h(40 + i) - 0.5) * 12); u.rotation.y = h(50 + i) * 6.28; u.rotation.z = (h(60 + i) - 0.5) * 0.18; u.scale.setScalar(0.9 + h(70 + i) * 0.35); u.visible = h(80 + i) < 0.55; });
+    s.bTower.position.set(15 + h(90) * 9, 0.05, (h(91) - 0.5) * 8); s.bTower.rotation.y = -Math.PI / 2; s.bTower.visible = h(92) < 0.13;
   }
 
   makeHeli() {                 // security helicopter: hovers ahead of you, nose turned back, searchlight on the runner

@@ -173,6 +173,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
   }
 
+  console.log("Boardwalk district");
+  for (const pg of ["3d", "gta"]) {                 // the beach theme needs the real renderer (no ?nodraw)
+    const p = await browser.newPage({ viewport: { width: 360, height: 640 } }); p.errs = []; p.on("pageerror", e => p.errs.push(e.message));
+    await p.goto(base + "/" + pg + "/index.html?debug"); await p.waitForFunction(() => window.__dbg, null, { timeout: 20000 });
+    await p.keyboard.press("Enter"); await sleep(500);
+    await D(p, () => { const d = window.__dbg; d.routes.push({ d0: 0, th: 3 }); d.shield = true; d.lives = 9; d.dist = 220; });
+    const shown = await until(p, () => window.__dbg.r3d.slots.some(s => s.bch && s.bch.visible && s.bSea && s.bSea.visible), 15000);
+    ok("/" + pg + " boardwalk scenery shows (sand + sea + low shops)", shown);
+    const low = await D(p, () => { const r = window.__dbg.r3d; const sl = r.slots.filter(s => s.bch && s.bch.visible); return sl.length > 0 && sl.every(s => s.blds[2].visible === false && s.blds[3].visible === false); });
+    ok("/" + pg + " right side is open to the sea", low);
+    await sleep(800); ok("/" + pg + " no page errors (beach)", p.errs.length === 0, p.errs.join("; ")); await p.close();
+  }
+
   console.log("Music");
   {
     const p = await game();

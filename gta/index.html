@@ -40,6 +40,7 @@
   #chaseFx{position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;transition:opacity .4s;box-shadow:inset 0 0 90px 10px rgba(255,40,60,.6);animation:siren .5s steps(1) infinite}
   #chaseFx.on{opacity:1}
   @keyframes siren{0%{box-shadow:inset 0 0 90px 10px rgba(255,40,60,.6)}50%{box-shadow:inset 0 0 90px 10px rgba(50,110,255,.6)}}
+  @keyframes shp{50%{filter:brightness(1.35)}} .shopb.pulse{animation:shp 1s ease-in-out infinite}
   .shopb{margin-top:8px;font-size:17px;padding:9px 26px;background:linear-gradient(180deg,#b6ff8a,#3ccf6e);box-shadow:0 5px 0 #1e8a43,0 10px 22px rgba(60,207,110,.3)}
   #shop{justify-content:flex-start;padding-top:28px;background:rgba(14,6,34,.97)}
   #shop .wal{font-size:22px;font-weight:900;color:#ffd23f}
@@ -113,6 +114,7 @@
   <div class="stat" id="restStats"></div>
   <p style="opacity:.75;margin:0">Rest stop · take a break. Your progress is saved.</p>
   <button id="restGo">NEXT STAGE &#9654;</button>
+  <button class="shopb" id="shopBtn3">SHOP</button>
   <button class="ghost" id="restQuit" style="font-size:16px;padding:8px 22px">SAVE &amp; QUIT</button>
   <div class="mis" id="misRest"></div>
 </div>
@@ -120,6 +122,8 @@
 <div id="shop" class="overlay hidden" style="z-index:7">
   <h1 style="font-size:clamp(32px,9vw,52px)">SHOP</h1>
   <div class="wal" id="shopWal"></div>
+  <svg id="shopPrev" viewBox="0 0 120 130" width="120" height="130" style="flex:none;margin:2px 0"><ellipse cx="60" cy="122" rx="40" ry="5" fill="rgba(0,0,0,.35)"/><rect id="pvBoard" x="22" y="108" width="76" height="9" rx="4.5" fill="#ff4fd8"/><rect x="42" y="66" width="14" height="42" rx="6" fill="#27375f"/><rect x="64" y="66" width="14" height="42" rx="6" fill="#27375f"/><rect id="pvJacket" x="36" y="30" width="48" height="46" rx="12" fill="#e7712a"/><rect x="26" y="34" width="12" height="34" rx="6" fill="#a8714a"/><rect x="82" y="34" width="12" height="34" rx="6" fill="#a8714a"/><circle cx="60" cy="19" r="13" fill="#a8714a"/><path d="M47 16a13 13 0 0 1 26 0z" fill="#1a1c20"/></svg>
+  <div id="shopTry" style="font-size:13px;opacity:.8;min-height:16px"></div>
   <div id="shopList" style="display:contents"></div>
   <button class="ghost" id="shopBack" style="font-size:17px;padding:9px 30px;margin-bottom:24px">BACK</button>
 </div>
@@ -255,6 +259,13 @@ function applyLook() {
   const o = SHOP.outfit.find(x => x.id === SAVE.outfit) || SHOP.outfit[0], b = SHOP.bskin.find(x => x.id === SAVE.bskin) || SHOP.bskin[0];
   r3d.setLook({ outfit: o.c, board: b.c });
 }
+const hexc = c => c == null ? "#e7712a" : "#" + c.toString(16).padStart(6, "0");
+let pvO = null, pvB = null, pvTry = "";
+function shopPrev() {
+  const o = SHOP.outfit.find(x => x.id === (pvO || SAVE.outfit)) || SHOP.outfit[0], b = SHOP.bskin.find(x => x.id === (pvB || SAVE.bskin)) || SHOP.bskin[0];
+  document.getElementById("pvJacket").setAttribute("fill", hexc(o.c)); document.getElementById("pvBoard").setAttribute("fill", hexc(b.c));
+  document.getElementById("shopTry").textContent = pvTry;
+}
 function shopRender() {
   const el = document.getElementById("shopList"), f = n => n.toLocaleString();
   document.getElementById("shopWal").textContent = "\u{1FA99} " + f(SAVE.wallet);
@@ -269,17 +280,27 @@ function shopRender() {
     h += '<div class="sec">' + title + '</div>';
     for (const it of list) {
       const own = SAVE.own[it.id], on = SAVE[key] === it.id, col = it.c == null ? "#e7712a" : "#" + it.c.toString(16).padStart(6, "0");
-      h += '<div class="it"><div class="sw" style="background:' + col + '"></div><div class="nm">' + it.n + '</div><button data-k="' + key + '" data-id="' + it.id + '"' + (on ? ' class="on"' : "") + (!own && SAVE.wallet < it.p ? " disabled" : "") + '>' + (on ? "WEARING" : own ? "WEAR" : "\u{1FA99} " + f(it.p)) + '</button></div>';
+      h += '<div class="it" data-pk="' + key + '" data-pid="' + it.id + '"><div class="sw" style="background:' + col + '"></div><div class="nm">' + it.n + '</div><button data-k="' + key + '" data-id="' + it.id + '"' + (on ? ' class="on"' : "") + (!own && SAVE.wallet < it.p ? " disabled" : "") + '>' + (on ? "WEARING" : own ? "WEAR" : "\u{1FA99} " + f(it.p)) + '</button></div>';
     }
   }
-  el.innerHTML = h;
+  el.innerHTML = h; shopPrev();
+  for (const r of el.querySelectorAll(".it[data-pk]")) r.onclick = e => {      // tap a row = try it on (no purchase)
+    if (e.target.closest("button")) return;
+    const it = SHOP[r.dataset.pk].find(x => x.id === r.dataset.pid);
+    if (r.dataset.pk === "outfit") pvO = it.id; else pvB = it.id;
+    pvTry = SAVE.own[it.id] ? "" : "Trying " + it.n + " \u00b7 buy it to wear it in the game"; shopPrev();
+  };
   for (const b of el.querySelectorAll("button")) b.onclick = () => {
     if (b.dataset.up) { const l = upLvl(b.dataset.up), c = SHOP.upCost[l]; if (c && SAVE.wallet >= c) { SAVE.wallet -= c; SAVE.up[b.dataset.up] = l + 1; beep(880, 0.15, "triangle", 0.07, 1320); } }
-    else { const k = b.dataset.k, it = SHOP[k].find(x => x.id === b.dataset.id); if (!SAVE.own[it.id]) { if (SAVE.wallet < it.p) return; SAVE.wallet -= it.p; SAVE.own[it.id] = 1; beep(880, 0.15, "triangle", 0.07, 1320); } SAVE[k] = it.id; applyLook(); }
+    else { const k = b.dataset.k, it = SHOP[k].find(x => x.id === b.dataset.id); if (!SAVE.own[it.id]) { if (SAVE.wallet < it.p) return; SAVE.wallet -= it.p; SAVE.own[it.id] = 1; beep(880, 0.15, "triangle", 0.07, 1320); } SAVE[k] = it.id; if (k === "outfit") pvO = null; else pvB = null; pvTry = ""; applyLook(); }
     sSave(); shopRender(); shopBtns();
   };
 }
-function shopBtns() { for (const id of ["shopBtn1", "shopBtn2"]) { const b = document.getElementById(id); if (b) b.textContent = "SHOP \u00b7 \u{1FA99} " + SAVE.wallet.toLocaleString(); } }
+function shopNew() {            // something new you can afford right now?
+  if (SHOP.up.some(u => !(u.j && !JUNC) && upLvl(u.id) < SHOP.upCost.length && SAVE.wallet >= SHOP.upCost[upLvl(u.id)])) return true;
+  return !!JUNC && [...SHOP.outfit, ...SHOP.bskin].some(it => !SAVE.own[it.id] && SAVE.wallet >= it.p);
+}
+function shopBtns() { const nw = shopNew(); for (const id of ["shopBtn1", "shopBtn2", "shopBtn3"]) { const b = document.getElementById(id); if (b) { b.textContent = "SHOP \u00b7 \u{1FA99} " + SAVE.wallet.toLocaleString() + (nw ? " \u00b7 NEW!" : ""); b.classList.toggle("pulse", nw); } } }
 const cpLoad = () => { try { return JSON.parse(localStorage.getItem(CP_KEY) || "null"); } catch (e) { return null; } };
 let best = 0, runs = 0;
 /* ---------- missions: finish all three to raise your permanent score multiplier ---------- */
@@ -1284,7 +1305,7 @@ function stageClear() {
   state = "rest"; for (let k = 0; k < 4; k++) beep(660 + k * 220, 0.15, "triangle", 0.07); vib(40);
   document.getElementById("restH").textContent = "STAGE " + n + " CLEAR";
   document.getElementById("restStats").innerHTML = "+" + (250 * n) + " stage bonus<br>" + c + " coins · " + Math.round(t) + " s · score " + score;
-  mShow(); document.getElementById("rest").classList.remove("hidden");
+  mShow(); shopBtns(); document.getElementById("rest").classList.remove("hidden");
 }
 function restGo() {               // back from the rest stop: a 3-2-1 and a moment of safety
   if (state !== "rest") return;
@@ -1564,7 +1585,7 @@ document.getElementById("shareBtn").addEventListener("click", async () => {
   try { if (navigator.share) { await navigator.share({ title: "Rail Dash", text, url }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
   try { await navigator.clipboard.writeText(text + " " + url); document.getElementById("shareBtn").textContent = "\u2714 COPIED"; setTimeout(() => document.getElementById("shareBtn").innerHTML = "&#128228; SHARE SCORE", 1800); } catch (e) {}
 });
-for (const id of ["shopBtn1", "shopBtn2"]) document.getElementById(id).addEventListener("click", () => { shopRender(); document.getElementById("shop").classList.remove("hidden"); });
+for (const id of ["shopBtn1", "shopBtn2", "shopBtn3"]) document.getElementById(id).addEventListener("click", () => { pvO = pvB = null; pvTry = ""; shopRender(); document.getElementById("shop").classList.remove("hidden"); });
 document.getElementById("shopBack").addEventListener("click", () => document.getElementById("shop").classList.add("hidden"));
 document.getElementById("bestStart").textContent = best ? "Best: " + best : "";
 mShow();

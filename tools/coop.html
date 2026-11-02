@@ -1,0 +1,23 @@
+<div id="coop" class="overlay hidden">
+  <h1 style="font-size:clamp(30px,9vw,52px)">CO-OP</h1>
+  <div class="col" id="coMenu">
+    <p>Two phones, one train line. Same track, same forks &mdash; whoever reaches a fork first picks the way. If you go down, your friend revives you by grabbing 10 coins. The run ends when you are both down.</p>
+    <button class="alt" id="coHostBtn">HOST A GAME</button>
+    <button class="alt" id="coJoinBtn">JOIN A GAME</button>
+    <button class="ghost" id="coBack1">Back</button>
+  </div>
+  <div class="col" id="coHost" style="display:none">
+    <p>Friend: scan this, or open the game and enter the code</p>
+    <div id="coQr"></div>
+    <div id="coCode">&middot;&middot;&middot;&middot;</div>
+    <button class="alt" id="coShare" style="font-size:18px;padding:10px 28px">&#128279; SHARE LINK</button>
+    <button class="ghost" id="coBack2">Cancel</button>
+  </div>
+  <div class="col" id="coJoin" style="display:none">
+    <p>Enter your friend's 4-letter code</p>
+    <input id="coJoinIn" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" inputmode="text" placeholder="ABCD">
+    <button class="alt" id="coGo">JOIN</button>
+    <button class="ghost" id="coBack3">Back</button>
+  </div>
+  <div class="stat" id="coStatus" style="min-height:1.4em;font-size:17px;opacity:.9"></div>
+</div>

@@ -1,0 +1,180 @@
+// Rail Dash regression tests: node tests/run.js
+// Runs the real game pages headless (game logic only: ?nodraw skips the 3D rendering so the simulation runs at full speed)
+// and checks roofs, ramps, obstacles, forks, pickups, special sections, the chase, and co-op (local link + relay fallback).
+const path = require("path"), http = require("http"), fs = require("fs");
+let chromium;
+try { chromium = require("playwright").chromium; } catch (e) { chromium = require(require("child_process").execSync("npm root -g").toString().trim() + "/playwright").chromium; }
+
+const ROOT = path.join(__dirname, "..");
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const server = http.createServer((q, r) => {
+  let f = path.join(ROOT, decodeURIComponent(q.url.split("?")[0]));
+  if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, "index.html");
+  if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { "Content-Type": TYPES[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(r);
+});
+
+const results = [];
+const ok = (name, pass, info) => { results.push({ name, pass, info }); console.log((pass ? "  PASS " : "  FAIL ") + name + (info ? "  (" + info + ")" : "")); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+(async () => {
+  await new Promise(r => server.listen(0, r));
+  const base = "http://localhost:" + server.address().port;
+  const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--use-gl=angle", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+
+  // a fresh game page in play state, with the world cleared so each test sets up exactly what it needs
+  async function game(page = "3d", extra = "") {
+    const p = await browser.newPage({ viewport: { width: 360, height: 640 } });
+    p.errs = []; p.on("pageerror", e => p.errs.push(e.message));
+    await p.goto(base + "/" + page + "/index.html?debug&nodraw" + extra);
+    await p.waitForFunction(() => window.__dbg, null, { timeout: 20000 });
+    await p.keyboard.press("Enter"); await sleep(300);
+    await p.evaluate(() => { const D = window.__dbg; D.objs.splice(0); D.nextSpawnZ = 400; D.nextChase = 1e9; });
+    return p;
+  }
+  const D = (p, f, a) => p.evaluate(f, a);
+  const until = (p, fn, ms = 20000) => p.waitForFunction(fn, null, { timeout: ms, polling: 50 }).then(() => true, () => false);
+  const track = async (p, ms, fn) => { const out = []; const t0 = Date.now(); while (Date.now() - t0 < ms) { out.push(await D(p, fn)); await sleep(50); } return out; };
+
+  console.log("Pages load");
+  for (const pg of ["", "3d", "gta"]) {
+    const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+    await p.goto(base + "/" + pg + (pg ? "/" : "") + "index.html"); await sleep(1500);
+    ok("loads /" + pg, errs.length === 0, errs.join("; ")); await p.close();
+  }
+
+  console.log("Roofs");
+  {
+    const p = await game();
+    await D(p, () => { const d = window.__dbg; d.dist = 150; d.objs.push({ t: "train", lane: 0, z: 3, len: 70, hue: 200, ramp: true }, { t: "train", lane: 1, z: 6, len: 70, hue: 8, ramp: false }); });
+    await until(p, () => window.__dbg.player.y > 2.5 && window.__dbg.player.grounded, 15000);
+    let s = await D(p, () => ({ y: window.__dbg.player.y, lives: window.__dbg.lives }));
+    ok("runs up a ramp onto the roof", s.y > 2.5 && s.lives === 3, JSON.stringify(s));
+    await p.keyboard.press("ArrowRight"); await until(p, () => Math.abs(window.__dbg.player.x - 2.2) < 0.1 || window.__dbg.player.lane !== 1, 10000); await sleep(200);
+    s = await D(p, () => ({ lane: window.__dbg.player.lane, y: window.__dbg.player.y, lives: window.__dbg.lives }));
+    ok("switches lanes roof to roof", s.lane === 1 && s.y > 2.5 && s.lives === 3, JSON.stringify(s));
+    await p.keyboard.press("ArrowUp"); await until(p, () => !window.__dbg.player.grounded, 5000); await until(p, () => window.__dbg.player.grounded, 15000);
+    s = await D(p, () => ({ y: window.__dbg.player.y, lives: window.__dbg.lives, g: window.__dbg.player.grounded }));
+    ok("jumps and lands back on the roof", s.y > 2.5 && s.lives === 3 && s.g, JSON.stringify(s));
+    ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
+  }
+
+  console.log("Launch ramp");
+  {
+    const p = await game();
+    await D(p, () => { const d = window.__dbg; d.dist = 150; d.objs.push({ t: "train", lane: 0, z: 10, len: 14, hue: 200, ramp: true, launch: true }, { t: "train", lane: 0, z: 40, len: 12, hue: 8, ramp: false }, { t: "low", lane: 0, z: 34, len: 1 }); });
+    const ys = []; const t0 = Date.now(); while (Date.now() - t0 < 20000) { const s = await D(p, () => ({ y: window.__dbg.player.y, z: (window.__dbg.objs.find(o => o.lane === 0 && o.t === 'low') || { z: -99 }).z })); ys.push(s.y); if (s.z < -6) break; await sleep(40); }
+    const lives = await D(p, () => window.__dbg.lives);
+    ok("launches high", Math.max(...ys) > 8, "max y " + Math.max(...ys).toFixed(1));
+    ok("no damage from the landing", lives === 3, "lives " + lives);
+    await p.close();
+  }
+
+  console.log("Obstacles");
+  {
+    const p = await game();
+    await D(p, () => window.__dbg.objs.push({ t: "low", lane: 0, z: 12, len: 1 }));
+    ok("hitting a barrier costs a heart", await until(p, () => window.__dbg.lives === 2));
+    await until(p, () => window.__dbg.inv <= 0, 8000);
+    await D(p, () => window.__dbg.objs.push({ t: "high", lane: 0, z: 6, len: 1 }));
+    await until(p, () => window.__dbg.objs.some(o => o.t === "high" && o.z < 3)); await p.keyboard.press("ArrowDown");
+    await until(p, () => !window.__dbg.objs.some(o => o.t === "high" && o.z > -2));
+    ok("sliding under a bar is safe", (await D(p, () => window.__dbg.lives)) === 2);
+    await D(p, () => window.__dbg.objs.push({ t: "low", lane: 0, z: 6, len: 1 }));
+    await until(p, () => window.__dbg.objs.some(o => o.t === "low" && o.z < 3.5)); await p.keyboard.press("ArrowUp");
+    await until(p, () => !window.__dbg.objs.some(o => o.t === "low" && o.z > -2));
+    ok("jumping a barrier is safe", (await D(p, () => window.__dbg.lives)) === 2);
+    await p.close();
+  }
+
+  console.log("Forks");
+  for (const [lane, name] of [[-1, "left"], [1, "right"], [0, "straight"]]) {
+    const p = await game();
+    await D(p, l => { const d = window.__dbg; d.dist = d.juncPos(0) - 120; d.player.lane = l; }, lane);
+    const seen = []; const t0 = Date.now();
+    while (Date.now() - t0 < 60000) { const s = await D(p, () => ({ w: !!window.__dbg.whip, r: window.__dbg.routes.length, d: window.__dbg.dist, g: window.__dbg.juncPos(0), j: window.__dbg.juncN })); seen.push(s); if (s.d > s.g + 30) break; await sleep(40); }
+    const last = seen[seen.length - 1], whipped = seen.some(s => s.w);
+    if (lane) ok("turn " + name + " completes", whipped && !last.w && last.r === 1 && last.j === 1, JSON.stringify(last));
+    else ok("straight keeps the district", !whipped && last.r === 0 && last.j === 1, JSON.stringify(last));
+    ok("no damage at the fork (" + name + ")", (await D(p, () => window.__dbg.lives)) === 3);
+    ok("no page errors (" + name + ")", p.errs.length === 0, p.errs.join("; ")); await p.close();
+  }
+
+  console.log("Pickups");
+  {
+    const checks = {
+      magnet: d => d.magnet > 0, boost: d => d.boost > 0, shield: d => d.shield, double: d => d.dbl > 0, slow: d => d.slow > 0,
+      jackpot: d => d.bonus >= 250, jetpack: d => d.jet > 0, board: d => d.board > 0, heart: d => d.lives === 3
+    };
+    for (const k of Object.keys(checks)) {
+      const p = await game();
+      if (k === "heart") await D(p, () => { window.__dbg.lives = 2; });
+      await D(p, k => window.__dbg.objs.push({ t: k, lane: 0, z: 8, y: 1.0, taken: false }), k);
+      await until(p, () => !window.__dbg.objs.some(o => o.z > -1 && !o.taken && o.t !== "coin"), 15000);
+      const st = await D(p, () => { const d = window.__dbg; return { magnet: d.magnet, boost: d.boost, shield: d.shield, dbl: d.dbl, slow: d.slow, bonus: d.bonus, jet: d.jet, board: d.board, lives: d.lives }; });
+      ok("pickup " + k, checks[k](st), JSON.stringify(st));
+      await p.close();
+    }
+  }
+
+  console.log("Specials");
+  {
+    const p = await game();
+    await D(p, () => { const d = window.__dbg; d.dist = 1105; d.nextSpawnZ = 28; });
+    await sleep(400);
+    const rows = await D(p, () => { const d = window.__dbg, by = {}; for (const o of d.objs) if (o.t === "train") (by[Math.round(o.z + d.dist)] = by[Math.round(o.z + d.dist)] || []).push(o.lane); return Object.values(by); });
+    ok("rush hour leaves exactly one open lane per row", rows.length >= 4 && rows.every(r => r.length === 2), rows.length + " rows");
+    await D(p, () => { const d = window.__dbg; d.objs.splice(0); d.nextSpawnZ = 400; d.nextChase = 0; d.dist = d.juncPos(2) + 200; });
+    await until(p, () => window.__dbg.chase, 8000);
+    const c1 = await D(p, () => window.__dbg.chase && window.__dbg.chase.gap);
+    ok("security chase starts", c1 > 0, "gap " + c1);
+    await D(p, () => window.__dbg.objs.push({ t: "low", lane: 0, z: 10, len: 1 })); await until(p, () => window.__dbg.lives < 3);
+    const c2 = await D(p, () => window.__dbg.chase && window.__dbg.chase.gap);
+    ok("a hit lets the chaser close in", c2 < c1, (c1 || 0).toFixed(1) + " -> " + (c2 || 0).toFixed(1));
+    ok("no page errors", p.errs.length === 0, p.errs.join("; ")); await p.close();
+  }
+
+  console.log("Co-op");
+  for (const relay of [false, true]) {
+    const ctx = await browser.newContext({ viewport: { width: 300, height: 520 } });
+    if (relay) {   // direct link blocked; a stand-in for the public relays
+      await ctx.route("**/peerjs*", r => r.abort());
+      await ctx.route("**/mqtt*", r => r.fulfill({ status: 200, contentType: "application/javascript", body: "" }));
+      await ctx.addInitScript(() => { window.mqtt = { connect: url => { const bc = new BroadcastChannel("mock" + url), h = {}, subs = new Set(); const cl = { connected: false, on: (e, f) => { h[e] = f; return cl; }, subscribe: (t, o, cb) => { subs.add(t); cb && setTimeout(cb, 0); }, publish: (t, m) => bc.postMessage({ t, m }), end: () => {} }; bc.onmessage = e => { if (subs.has(e.data.t) && h.message) h.message(e.data.t, { toString: () => e.data.m }); }; setTimeout(() => { cl.connected = true; h.connect && h.connect(); }, 50); return cl; } }; });
+    }
+    const q = "/3d/index.html?debug&nodraw" + (relay ? "" : "&netlocal");
+    const A = await ctx.newPage(), B = await ctx.newPage(), errs = [];
+    for (const p of [A, B]) p.on("pageerror", e => errs.push(e.message));
+    await A.goto(base + q); await A.waitForFunction(() => window.__dbg);
+    await A.evaluate(() => { document.getElementById("coopBtn").click(); document.getElementById("coHostBtn").click(); });
+    await A.waitForFunction(() => !/·/.test(document.getElementById("coCode").textContent), null, { timeout: 20000 });
+    const code = await A.textContent("#coCode");
+    await B.goto(base + q + "&join=" + code);
+    const paired = await B.waitForFunction(() => window.__dbg && window.__dbg.mp && window.__dbg.state === "play", null, { timeout: 45000 }).then(() => true, () => false);
+    const name = relay ? "relay" : "local link";
+    ok("co-op pairs (" + name + ")", paired);
+    if (paired) {
+      for (const p of [A, B]) await p.evaluate(() => { window.__dbg.mp.cd = 0; });
+      await B.evaluate(() => { window.__dbg.mp.inv = 1e9; });   // keep the friend alive while we test the revive
+      await sleep(4000);
+      const w = p => p.evaluate(() => { const d = window.__dbg; return d.objs.filter(o => o.t !== "junc" && o.t !== "coin").slice(0, 30).map(o => o.t + o.lane + ":" + Math.round(o.z + d.dist)); });
+      const wa = await w(A), wb = await w(B), same = wa.filter(x => wb.includes(x)).length;
+      ok("both phones get the same track (" + name + ")", same >= Math.min(wa.length, wb.length) - 2, same + "/" + Math.min(wa.length, wb.length));
+      for (let i = 0; i < 20 && !(await A.evaluate(() => window.__dbg.mp.down)); i++) { await A.evaluate(() => { const d = window.__dbg; d.objs.push({ t: "low", lane: d.player.lane, z: 1.5, len: 1 }); }); await sleep(400); }
+      const down = await B.waitForFunction(() => window.__dbg.mp.partner && window.__dbg.mp.partner.dn, null, { timeout: 8000 }).then(() => true, () => false);
+      ok("friend sees you go down (" + name + ")", down);
+      await A.evaluate(() => { const d = window.__dbg; for (let i = d.objs.length - 1; i >= 0; i--) if (d.objs[i].t === "low") d.objs.splice(i, 1); });
+      await sleep(500); await B.evaluate(() => { window.__dbg.coins += 12; });
+      const up = await A.waitForFunction(() => !window.__dbg.mp.down, null, { timeout: 8000 }).then(() => true, () => false);
+      ok("friend's coins revive you (" + name + ")", up);
+    }
+    ok("no page errors (" + name + ")", errs.length === 0, errs.join("; "));
+    await ctx.close();
+  }
+
+  await browser.close(); server.close();
+  const failed = results.filter(r => !r.pass);
+  console.log("\n" + (results.length - failed.length) + "/" + results.length + " passed" + (failed.length ? "  FAILED: " + failed.map(f => f.name).join(", ") : ""));
+  process.exit(failed.length ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });

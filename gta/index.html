@@ -1279,9 +1279,10 @@ function skyState() {
   return { top: mixRGB(A[0], B[0], pt), mid: mixRGB(A[1], B[1], pt), hor: fogRGB, night: nightAmt };
 }
 
+const NODRAW = /[?&]nodraw/.test(location.search);   // tests: run the game logic without the (slow, software) 3D rendering
 function render() {
   const sky = skyState();
-  r3d.draw({ objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, demo, magnet, paused, sky, turns, routes, whip, jlist: [juncObj && juncObj.ent, whip && whip.ent, jPast].filter(Boolean), partner: mpView(), down: !!(mp && mp.down), inv: Math.max(inv, mp ? mp.inv : 0), boost, shield, slow, dbl, jet, board, chase });
+  if (!NODRAW) r3d.draw({ objs, player, particles, time, dist, speed, camX, camY, shake, flash, state, demo, magnet, paused, sky, turns, routes, whip, jlist: [juncObj && juncObj.ent, whip && whip.ent, jPast].filter(Boolean), partner: mpView(), down: !!(mp && mp.down), inv: Math.max(inv, mp ? mp.inv : 0), boost, shield, slow, dbl, jet, board, chase });
   ctx.clearRect(0, 0, W, H);                    // the 2D canvas now only carries the HUD and the coaching hints
   if (state === "play") drawForkHint();
   if (state === "play" && runs < 3) drawHints();
@@ -1436,7 +1437,7 @@ mShow();
   if (jc) { $("start").classList.add("hidden"); coopEl.classList.remove("hidden"); show("join"); inp.value = jc.toUpperCase(); joinGame(jc); }
 }
 reset();
-if (location.search.indexOf('debug') >= 0) window.__dbg = { set dist(v) { dist = v; }, get dist() { return dist; }, get objs() { return objs; }, get player() { return player; }, set speed(v) { speed = v; }, get mp() { return mp; }, get coins() { return coins; }, set coins(v) { coins = v; }, get lives() { return lives; }, set shield(v) { shield = v; }, get shield() { return shield; }, set dbl(v) { dbl = v; }, set slow(v) { slow = v; }, get boost() { return boost; }, set chase(v) { chase = v; }, set nextSpawnZ(v) { nextSpawnZ = v; }, set nextChase(v) { nextChase = v; }, set jet(v) { jet = v; }, get jet() { return jet; }, set board(v) { board = v; }, set boost(v) { boost = v; }, get inv() { return inv; }, get state() { return state; }, get turns() { return turns; }, get routes() { return routes; }, get whip() { return whip; }, set whip(v) { whip = v; }, jEntry, juncPos, get juncObj() { return juncObj; }, set juncN(v) { juncN = v; }, get juncN() { return juncN; }, r3d };
+if (location.search.indexOf('debug') >= 0) window.__dbg = { set dist(v) { dist = v; }, get dist() { return dist; }, get objs() { return objs; }, get player() { return player; }, set speed(v) { speed = v; }, get mp() { return mp; }, get coins() { return coins; }, set coins(v) { coins = v; }, get lives() { return lives; }, set shield(v) { shield = v; }, get shield() { return shield; }, set dbl(v) { dbl = v; }, set slow(v) { slow = v; }, get boost() { return boost; }, get magnet() { return magnet; }, get slow() { return slow; }, get dbl() { return dbl; }, get board() { return board; }, get bonus() { return bonus; }, get chase() { return chase; }, get MS() { return MS; }, set lives(v) { lives = v; }, takeItem, set chase(v) { chase = v; }, set nextSpawnZ(v) { nextSpawnZ = v; }, set nextChase(v) { nextChase = v; }, set jet(v) { jet = v; }, get jet() { return jet; }, set board(v) { board = v; }, set boost(v) { boost = v; }, get inv() { return inv; }, get state() { return state; }, get turns() { return turns; }, get routes() { return routes; }, get whip() { return whip; }, set whip(v) { whip = v; }, jEntry, juncPos, get juncObj() { return juncObj; }, set juncN(v) { juncN = v; }, get juncN() { return juncN; }, r3d };
 requestAnimationFrame(frame);
 
 // expose for tests

@@ -1,6 +1,6 @@
 # Builds the GTA-style fork (/gta) from the finished 3D version (/3d): same game, different look. Re-run after /3d changes.
 import re
-R='/home/claude/rail-dash/'
+import os; R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'
 def must(s,a,b,cnt=1):
     assert s.count(a)==cnt,(s.count(a),a[:70]); return s.replace(a,b)
 

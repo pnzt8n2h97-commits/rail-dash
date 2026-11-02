@@ -1,0 +1,7 @@
+  #coop{z-index:7}
+  #coop input{font:900 40px system-ui,sans-serif;letter-spacing:10px;text-transform:uppercase;text-align:center;width:6em;padding:10px 0 10px 10px;border-radius:16px;border:3px solid #3ddcff;background:rgba(10,4,28,.7);color:#fff;-webkit-user-select:text;user-select:text;outline:none}
+  #coop .col{display:flex;flex-direction:column;align-items:center;gap:10px}
+  #coop button.alt,#coopBtn,#leaveBtn{background:linear-gradient(180deg,#8aeaff,#3ddcff);box-shadow:0 6px 0 #1b90ad,0 12px 28px rgba(61,220,255,.3)}
+  #coop button.ghost{background:none;box-shadow:none;color:#fff;opacity:.7;font-size:16px;padding:8px 20px}
+  #coQr img{width:min(46vw,220px);height:auto;image-rendering:pixelated;border-radius:12px;background:#fff;padding:8px}
+  #coCode{font:900 clamp(44px,14vw,80px) system-ui,sans-serif;letter-spacing:12px;padding-left:12px;color:#3ddcff;text-shadow:0 4px 22px rgba(61,220,255,.6)}

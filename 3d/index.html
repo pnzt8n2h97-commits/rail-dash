@@ -19,10 +19,11 @@
 <style>
   html,body{margin:0;height:100%;background:#1b1033;overflow:hidden;touch-action:none;
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+  .overlay::before,.overlay::after{content:"";flex:1 0 0}
   canvas{display:block;position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh}
   #gl{z-index:0}#c{z-index:1;pointer-events:none;background:transparent}
-  .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:safe center;overflow-y:auto;-webkit-overflow-scrolling:touch;
-    color:#fff;text-align:center;padding:24px;gap:10px;
+  .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;
+    color:#fff;text-align:center;padding:24px 24px max(24px,env(safe-area-inset-bottom));gap:10px;
     background:radial-gradient(ellipse at 50% 40%,rgba(40,20,90,.45),rgba(14,6,34,.88));
     -webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
   .overlay.hidden{display:none}
@@ -749,7 +750,7 @@ window.addEventListener("touchend", e => {
   }
   tActive = false;
 }, { passive: true });
-document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("touchmove", e => { if (e.target.closest && e.target.closest(".overlay:not(.hidden), #coop, .scroll")) return; e.preventDefault(); }, { passive: false });   // block page bounce while playing, but let menus / shop scroll
 
 /* ---------- Audio (tiny WebAudio blips) ---------- */
 let actx = null;
